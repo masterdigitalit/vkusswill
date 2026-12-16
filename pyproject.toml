@@ -1,0 +1,25 @@
+[project]
+name = "vkusvill-mini-shop-bot"
+version = "0.1.0"
+description = "Telegram-бот мини-магазина продуктов со скидкой 50% (aiogram 3 + SQLAlchemy)"
+requires-python = ">=3.11"
+dependencies = [
+    "aiogram>=3.13.0",
+    "sqlalchemy[asyncio]>=2.0.35",
+    "aiosqlite>=0.20.0",
+    "alembic>=1.13.3",
+    "pydantic-settings>=2.5.2",
+    "python-dotenv>=1.0.1",
+    "fastapi>=0.115.0",
+    "uvicorn[standard]>=0.32.0",
+    "python-multipart>=0.0.12",
+    "yookassa>=3.3.0",
+]
+
+[project.optional-dependencies]
+postgres = ["asyncpg>=0.29.0"]
+redis = ["redis>=5.1.0"]
+dev = ["pytest>=8.3.0", "pytest-asyncio>=0.24.0"]
+
+[tool.setuptools.packages.find]
+include = ["bot*", "webapp*"]

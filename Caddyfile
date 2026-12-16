@@ -1,0 +1,3 @@
+vkusshop.duckdns.org {
+    reverse_proxy webapp:8000
+}

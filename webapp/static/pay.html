@@ -1,0 +1,239 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#ffffff" />
+  <title>Оплата заказа — ЮKassa</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #f3f5f7;
+      --surface: #ffffff;
+      --ink: #191c1f;
+      --ink-soft: #68707a;
+      --brand: #34d186;
+      --brand-dark: #26b872;
+      --brand-soft: #e9faf1;
+      --border: rgba(25, 28, 31, 0.08);
+      --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { -webkit-tap-highlight-color: transparent; }
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+      background: var(--bg); color: var(--ink);
+      min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+      padding: 20px 16px calc(24px + env(safe-area-inset-bottom, 0px));
+      -webkit-font-smoothing: antialiased;
+    }
+    .ico { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .wrap { width: 100%; max-width: 420px; }
+    .card {
+      background: var(--surface); border-radius: 24px; padding: 22px;
+      border: 1px solid var(--border);
+      box-shadow: 0 12px 32px rgba(25, 28, 31, 0.08);
+    }
+    .top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
+    .logo { display: flex; align-items: center; gap: 8px; font-weight: 800; font-size: 15px; }
+    .logo-badge {
+      background: var(--ink); color: #fff; font-size: 11px; font-weight: 800;
+      padding: 4px 9px; border-radius: 8px;
+    }
+    .secure {
+      display: inline-flex; align-items: center; gap: 5px;
+      font-size: 11.5px; color: #16794a; font-weight: 700;
+      background: var(--brand-soft); padding: 4px 10px; border-radius: 999px;
+    }
+    .amount-box {
+      background: var(--bg); border-radius: 16px; padding: 14px 16px; margin-bottom: 16px;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    }
+    .amount-lbl { font-size: 12.5px; color: var(--ink-soft); font-weight: 600; }
+    .amount-val { font-size: clamp(20px, 5vw, 24px); font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; white-space: nowrap; }
+    .method-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 16px; }
+    .m-tab {
+      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+      border: 1px solid var(--border); background: var(--surface); color: var(--ink);
+      padding: 10px; border-radius: 13px; font-size: 13px; font-weight: 700;
+      font-family: inherit; cursor: pointer;
+      transition: transform 140ms var(--ease-out), background-color 140ms ease, color 140ms ease;
+    }
+    .m-tab:active { transform: scale(0.97); }
+    .m-tab.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+    .field { margin-bottom: 12px; }
+    .field label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-soft); margin-bottom: 5px; }
+    .field input {
+      width: 100%; padding: 12px 13px; border-radius: 13px;
+      border: 1px solid var(--border); background: var(--bg);
+      font-size: 16px; font-family: inherit; color: var(--ink); outline: none;
+      font-variant-numeric: tabular-nums;
+      transition: border-color 140ms ease, background-color 140ms ease;
+    }
+    .field input:focus { border-color: var(--ink); background: #fff; }
+    .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .pay-btn {
+      width: 100%; margin-top: 8px; padding: 15px; border: none; border-radius: 999px;
+      background: var(--brand); color: #fff; font-size: 15px; font-weight: 700;
+      font-family: inherit; cursor: pointer;
+      display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+      transition: transform 140ms var(--ease-out), background-color 140ms ease, opacity 140ms ease;
+    }
+    .pay-btn:active { transform: scale(0.98); }
+    .pay-btn:disabled { opacity: 0.6; }
+    .back-link {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      width: 100%; margin-top: 14px;
+      font-size: 13px; font-weight: 600; color: var(--ink-soft); text-decoration: none;
+    }
+    .sbp-box {
+      text-align: center; padding: 16px; background: var(--bg); border-radius: 16px; margin-bottom: 12px;
+    }
+    .sbp-qr {
+      width: 132px; height: 132px; margin: 12px auto; border-radius: 16px;
+      background: #fff; border: 1px solid var(--border); color: var(--ink);
+      display: flex; align-items: center; justify-content: center;
+    }
+    @media (hover: hover) and (pointer: fine) {
+      .pay-btn:hover:not(:disabled) { background: var(--brand-dark); }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card" id="payCard">
+      <div class="top">
+        <div class="logo"><span class="logo-badge">ЮKassa</span> Оплата</div>
+        <div class="secure">
+          <span class="ico"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg></span>
+          <span>3-D Secure</span>
+        </div>
+      </div>
+      <div id="content" style="text-align:center;padding:24px;color:var(--ink-soft);">Загрузка заказа...</div>
+    </div>
+    <a class="back-link" href="/?orders=1">
+      <span class="ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></span>
+      <span>Вернуться к моим заказам</span>
+    </a>
+  </div>
+
+  <script>
+    const orderId = Number(window.location.pathname.split("/").pop());
+    let order = null;
+    let payType = "bank_card";
+
+    const fmt = (kopecks) => {
+      const rub = kopecks / 100;
+      return (kopecks % 100 === 0 ? rub.toFixed(0) : rub.toFixed(2)).replace(/\B(?=(\d{3})+(?!\d))/g, " ") + " ₽";
+    };
+
+    const icoCard = '<span class="ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg></span>';
+    const icoZap = '<span class="ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></span>';
+    const icoQr = '<svg width="72" height="72" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect width="5" height="5" x="3" y="3" rx="1"/><rect width="5" height="5" x="16" y="3" rx="1"/><rect width="5" height="5" x="3" y="16" rx="1"/><path d="M21 16h-3a2 2 0 0 0-2 2v3"/><path d="M21 21v.01"/><path d="M12 7v3a2 2 0 0 1-2 2H7"/><path d="M3 12h.01"/><path d="M12 3h.01"/><path d="M12 16v.01"/><path d="M16 12h1"/><path d="M21 12v.01"/><path d="M12 21v-1"/></svg>';
+    const icoCheck = '<svg width="52" height="52" viewBox="0 0 24 24" fill="none" stroke="#34d186" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>';
+
+    function render() {
+      const box = document.getElementById("content");
+      if (!order) { box.innerHTML = "Заказ не найден"; return; }
+      if (order.payment_status === "paid") {
+        box.innerHTML = `
+          <div style="text-align:center;padding:12px 4px;">
+            <div style="margin-bottom:10px;">${icoCheck}</div>
+            <h2 style="font-size:20px;font-weight:800;margin-bottom:6px;">Заказ №${order.number} оплачен</h2>
+            <p style="font-size:13.5px;color:var(--ink-soft);margin-bottom:18px;line-height:1.5;">Сумма: <b style="color:var(--ink);">${fmt(order.total_amount)}</b>. Статус и детали доступны в истории заказов.</p>
+            <a class="pay-btn" style="text-decoration:none;" href="/?orders=1">Перейти в мои заказы</a>
+          </div>
+        `;
+        return;
+      }
+
+      box.innerHTML = `
+        <div class="amount-box">
+          <div>
+            <div class="amount-lbl">Заказ №${order.number}</div>
+            <div style="font-size:12px;color:var(--ink-soft);margin-top:2px;">${order.customer_name}</div>
+          </div>
+          <div class="amount-val">${fmt(order.total_amount)}</div>
+        </div>
+
+        <div class="method-tabs">
+          <button type="button" class="m-tab ${payType === "bank_card" ? "active" : ""}" onclick="payType='bank_card';render();">${icoCard}<span>Картой</span></button>
+          <button type="button" class="m-tab ${payType === "sbp" ? "active" : ""}" onclick="payType='sbp';render();">${icoZap}<span>СБП</span></button>
+        </div>
+
+        <form id="payForm">
+          ${payType === "bank_card" ? `
+            <div class="field">
+              <label>Номер карты</label>
+              <input id="cardNum" inputmode="numeric" maxlength="19" required placeholder="2200 7007 1234 5678" />
+            </div>
+            <div class="row2">
+              <div class="field">
+                <label>Срок (ММ/ГГ)</label>
+                <input id="cardExp" inputmode="numeric" maxlength="5" required placeholder="12/28" />
+              </div>
+              <div class="field">
+                <label>CVC / CVV</label>
+                <input id="cardCvc" type="password" inputmode="numeric" maxlength="3" required placeholder="•••" />
+              </div>
+            </div>
+          ` : `
+            <div class="sbp-box">
+              <div style="font-size:13.5px;font-weight:700;">Оплата по Системе Быстрых Платежей</div>
+              <div class="sbp-qr">${icoQr}</div>
+              <div style="font-size:12px;color:var(--ink-soft);line-height:1.4;">Минимальная комиссия эквайринга — подтвердите оплату кнопкой ниже.</div>
+            </div>
+          `}
+          <button type="submit" class="pay-btn" id="payBtn">Оплатить ${fmt(order.total_amount)}</button>
+        </form>
+      `;
+
+      const numInp = document.getElementById("cardNum");
+      if (numInp) {
+        numInp.oninput = (e) => {
+          const digits = e.target.value.replace(/\D/g, "").slice(0, 16);
+          e.target.value = digits.replace(/(\d{4})(?=\d)/g, "$1 ");
+        };
+      }
+      const expInp = document.getElementById("cardExp");
+      if (expInp) {
+        expInp.oninput = (e) => {
+          const d = e.target.value.replace(/\D/g, "").slice(0, 4);
+          e.target.value = d.length > 2 ? d.slice(0, 2) + "/" + d.slice(2) : d;
+        };
+      }
+
+      document.getElementById("payForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const btn = document.getElementById("payBtn");
+        btn.disabled = true; btn.textContent = "Обработка платежа...";
+        const fakePaymentId = "yk_" + Date.now();
+        await fetch("/api/yookassa/webhook", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            event: "payment.succeeded",
+            object: {
+              id: fakePaymentId,
+              status: "succeeded",
+              amount: { value: (order.total_amount / 100).toFixed(2), currency: "RUB" },
+              payment_method: { type: payType },
+              metadata: { order_id: String(order.id), order_number: order.number },
+            },
+          }),
+        });
+        await loadOrder();
+      };
+    }
+
+    async function loadOrder() {
+      const res = await fetch(`/api/orders/${orderId}`);
+      if (res.ok) order = await res.json();
+      render();
+    }
+    loadOrder();
+  </script>
+</body>
+</html>
