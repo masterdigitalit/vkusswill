@@ -257,6 +257,7 @@ def _serialize_order(o: Order, *, include_financials: bool = False) -> dict[str,
         "items": [
             {
                 "id": i.id,
+                "product_id": i.product_id,
                 "product_name": i.product_name,
                 "price": i.price,
                 "quantity": i.quantity,
@@ -432,7 +433,14 @@ async def get_catalog(
         cat_list = []
         prod_list = []
         for c in categories:
-            cat_list.append({"id": c.id, "name": c.name, "sort_order": c.sort_order})
+            cat_list.append(
+                {
+                    "id": c.id,
+                    "name": c.name,
+                    "sort_order": c.sort_order,
+                    "image_url": c.image_url or "",
+                }
+            )
             prods, _ = await repo.list_products_by_category(
                 c.id, only_active=True, offset=0, limit=200
             )
@@ -846,7 +854,13 @@ async def admin_list_products(
         repo = Repository(session)
         categories = await repo.list_categories(only_active=False)
         cats_out = [
-            {"id": c.id, "name": c.name, "sort_order": c.sort_order, "is_active": c.is_active}
+            {
+                "id": c.id,
+                "name": c.name,
+                "sort_order": c.sort_order,
+                "is_active": c.is_active,
+                "image_url": c.image_url or "",
+            }
             for c in categories
         ]
         prods_out = []
@@ -968,6 +982,7 @@ async def admin_create_category(
 class UpdateCategoryPayload(BaseModel):
     name: Optional[str] = Field(default=None, min_length=2, max_length=120)
     is_active: Optional[bool] = None
+    image_url: Optional[str] = Field(default=None, max_length=512)
 
 
 @app.patch("/api/admin/categories/{category_id}")
@@ -978,14 +993,19 @@ async def admin_update_category(
     x_telegram_id: Optional[str] = Header(default=None),
 ) -> dict[str, object]:
     _check_admin(x_telegram_init_data, x_telegram_id)
+    if payload.image_url is not None and not is_safe_image_url(payload.image_url):
+        raise HTTPException(status_code=400, detail="Недопустимый URL изображения")
     async with session_factory() as session:
         repo = Repository(session)
         cat = await repo.update_category(
-            category_id, name=payload.name, is_active=payload.is_active
+            category_id,
+            name=payload.name,
+            is_active=payload.is_active,
+            image_url=payload.image_url,
         )
         if not cat:
             raise HTTPException(status_code=404, detail="Категория не найдена")
-        return {"id": cat.id, "is_active": cat.is_active}
+        return {"id": cat.id, "is_active": cat.is_active, "image_url": cat.image_url or ""}
 
 
 @app.get("/api/admin/referrals")

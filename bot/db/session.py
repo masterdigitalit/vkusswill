@@ -48,6 +48,7 @@ def create_engine_and_sessionmaker(
 
 _MIGRATIONS = [
     ("products", "image_url", "VARCHAR(512)"),
+    ("categories", "image_url", "VARCHAR(512)"),
     ("orders", "yookassa_payment_type", "VARCHAR(64)"),
     ("orders", "yookassa_fee", "INTEGER NOT NULL DEFAULT 0"),
     ("orders", "tax_amount", "INTEGER NOT NULL DEFAULT 0"),

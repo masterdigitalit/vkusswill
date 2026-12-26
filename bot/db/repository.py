@@ -528,6 +528,7 @@ class Repository:
         name: Optional[str] = None,
         sort_order: Optional[int] = None,
         is_active: Optional[bool] = None,
+        image_url: Optional[str] = None,
     ) -> Optional[Category]:
         cat = await self.session.get(Category, category_id)
         if cat is None:
@@ -538,6 +539,8 @@ class Repository:
             cat.sort_order = sort_order
         if is_active is not None:
             cat.is_active = is_active
+        if image_url is not None:
+            cat.image_url = image_url.strip() or None
         await self.session.commit()
         await self.session.refresh(cat)
         return cat

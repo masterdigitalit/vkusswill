@@ -131,6 +131,7 @@ class Category(Base):
     name: Mapped[str] = mapped_column(String(128), nullable=False)
     sort_order: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    image_url: Mapped[Optional[str]] = mapped_column(String(512), nullable=True)
 
     products: Mapped[List["Product"]] = relationship(back_populates="category")
 
