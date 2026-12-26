@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 
 from aiogram import Bot, F, Router
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import BaseFilter, Command
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
@@ -13,6 +14,7 @@ from bot.db.repository import (
     SETTING_DELIVERY_COST,
     SETTING_HELP_TEXT,
     SETTING_ORDERS_ENABLED,
+    SETTING_REFERRAL_ENABLED,
     SETTING_WELCOME_TEXT,
     Repository,
 )
@@ -29,21 +31,25 @@ from bot.keyboards.admin import (
     admin_product_detail_kb,
     admin_products_list_kb,
     admin_products_menu_kb,
+    admin_referrals_kb,
     admin_settings_kb,
 )
 from bot.services.notifications import (
     notify_customer_status_change,
+    notify_referrer_reward,
     update_admin_messages_order_taken,
 )
 from bot.states import (
     AdminCategoryState,
     AdminOrderState,
     AdminProductState,
+    AdminReferralState,
     AdminSettingsState,
 )
 from bot.utils.formatting import (
     edit_or_send,
     escape,
+    fmt_percent,
     fmt_price,
     parse_price_to_kopecks,
     render_order_card,
@@ -620,12 +626,18 @@ async def cb_adm_order_status(call: CallbackQuery, repo: Repository, bot: Bot) -
     new_status = parts[2]
 
     mark_paid = new_status == OrderStatus.COMPLETED
-    order = await repo.update_order_status(order_id, new_status, mark_paid=mark_paid)
+    try:
+        order = await repo.update_order_status(order_id, new_status, mark_paid=mark_paid)
+    except ValueError as exc:
+        await call.answer(str(exc), show_alert=True)
+        return
     if not order:
         await call.answer("Заказ не найден", show_alert=True)
         return
 
     await notify_customer_status_change(bot, order, new_status)
+    if repo.last_referral_reward:
+        await notify_referrer_reward(bot, repo.last_referral_reward)
     await edit_or_send(
         call, render_order_card(order, for_admin=True), reply_markup=admin_order_detail_kb(order)
     )
@@ -722,9 +734,14 @@ async def msg_adm_order_cancel_reason(
 ) -> None:
     data = await state.get_data()
     reason = (message.text or "").strip()
-    order = await repo.update_order_status(
-        data["order_id"], OrderStatus.CANCELLED, cancel_reason=reason
-    )
+    try:
+        order = await repo.update_order_status(
+            data["order_id"], OrderStatus.CANCELLED, cancel_reason=reason
+        )
+    except ValueError as exc:
+        await state.clear()
+        await message.answer(f"⚠️ {escape(str(exc))}", reply_markup=admin_back_kb("adm:orders"))
+        return
     await state.clear()
     if order:
         await notify_customer_status_change(bot, order, OrderStatus.CANCELLED)
@@ -734,20 +751,142 @@ async def msg_adm_order_cancel_reason(
         )
 
 
-# ---------------- Settings & Stats ----------------
+# ---------------- Referrals, Settings & Stats ----------------
+
+
+async def _render_admin_settings_view(target: CallbackQuery | Message, repo: Repository) -> None:
+    enabled = await repo.is_orders_enabled()
+    cost = await repo.get_delivery_cost()
+    ref_enabled = await repo.is_referral_enabled()
+    ref_pct = await repo.get_referral_percent()
+    ref_max = await repo.get_referral_max_pay_percent()
+    status = "✅ Включён" if enabled else "⏸ Приостановлен"
+    ref_status = "✅ Включена" if ref_enabled else "⏸ Выключена"
+    await edit_or_send(
+        target,
+        f"⚙️ <b>Настройки магазина</b>\n\n"
+        f"Приём заказов: <b>{status}</b>\n"
+        f"Доставка до дома: <b>{fmt_price(cost)}</b>\n"
+        f"Реф. программа: <b>{ref_status}</b>\n"
+        f"Реф. процент: <b>{fmt_percent(ref_pct)}</b>\n"
+        f"Макс. оплата бонусами: <b>{fmt_percent(ref_max)}</b>",
+        reply_markup=admin_settings_kb(
+            enabled,
+            cost,
+            referral_enabled=ref_enabled,
+            referral_percent=ref_pct,
+            referral_max_pay_percent=ref_max,
+        ),
+    )
+
+
+async def _render_admin_referrals_view(target: CallbackQuery | Message, repo: Repository) -> None:
+    overview = await repo.get_admin_referral_overview(limit=10)
+    st = overview["stats"]
+    ref_enabled = overview["referral_enabled"]
+    ref_pct = overview["referral_percent"]
+    ref_max = overview["referral_max_pay_percent"]
+    lines = [
+        "🎁 <b>Реферальная система</b>\n",
+        f"Статус: <b>{'✅ Включена' if ref_enabled else '⏸ Выключена'}</b>",
+        f"Общий реф. процент: <b>{fmt_percent(ref_pct)}</b>",
+        f"Макс. оплата заказа бонусами: <b>{fmt_percent(ref_max)}</b>\n",
+        f"👥 Приглашено пользователей: <b>{st['total_referred_users']}</b>",
+        f"📈 Всего начислено: <b>{fmt_price(st['total_earned'])}</b>",
+        f"🛒 Списано в заказах: <b>{fmt_price(st['total_spent'])}</b>",
+        f"💰 Активный баланс клиентов: <b>{fmt_price(st['total_active_balance'])}</b>",
+    ]
+    top = [r for r in overview["referrers"] if r["invited_count"] > 0 or r["custom_percent"] is not None][:8]
+    if top:
+        lines.append("\n<b>Топ партнёров / персональные ставки:</b>")
+        for r in top:
+            who = f"@{escape(r['username'])}" if r["username"] else escape(r["name"] or f"ID {r['telegram_id']}")
+            custom_mark = " ★" if r["custom_percent"] is not None else ""
+            lines.append(
+                f"• {who} (<code>{r['telegram_id']}</code>) — {r['invited_count']} др. | "
+                f"{fmt_percent(r['effective_percent'])}{custom_mark} | бал. {fmt_price(r['balance'])}"
+            )
+    await edit_or_send(
+        target,
+        "\n".join(lines),
+        reply_markup=admin_referrals_kb(ref_enabled, ref_pct, ref_max),
+    )
+
+
+@router.callback_query(F.data == "adm:referrals")
+async def cb_adm_referrals(call: CallbackQuery, state: FSMContext, repo: Repository) -> None:
+    await state.clear()
+    await _render_admin_referrals_view(call, repo)
+    await call.answer()
+
+
+@router.callback_query(F.data == "adm_ref:custom")
+async def cb_adm_ref_custom(call: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(AdminReferralState.set_user_target)
+    await edit_or_send(
+        call,
+        "👤 <b>Персональный реферальный процент</b>\n\n"
+        "Введите Telegram ID или @username пользователя:",
+        reply_markup=admin_back_kb("adm:referrals"),
+    )
+    await call.answer()
+
+
+@router.message(AdminReferralState.set_user_target, F.text)
+async def msg_adm_ref_target(message: Message, state: FSMContext, repo: Repository) -> None:
+    user = await repo.find_user_by_tg_or_username(message.text or "")
+    if not user:
+        await message.answer(
+            "Пользователь не найден в базе. Попросите его сначала запустить бота (/start) и введите ID или @username ещё раз."
+        )
+        return
+    eff = await repo.get_effective_referral_percent(user)
+    who = f"@{escape(user.username)}" if user.username else escape(user.name or str(user.telegram_id))
+    await state.update_data(ref_target_user_id=user.id)
+    await state.set_state(AdminReferralState.set_user_percent)
+    await message.answer(
+        f"Пользователь: <b>{who}</b> (<code>{user.telegram_id}</code>)\n"
+        f"Текущая ставка: <b>{fmt_percent(eff)}</b>\n\n"
+        f"Введите персональный реф. процент от 0 до 50 (например, <code>10</code> или <code>7.5</code>), "
+        f"либо отправьте <code>-</code>, чтобы сбросить на общий процент:",
+        reply_markup=admin_back_kb("adm:referrals"),
+    )
+
+
+@router.message(AdminReferralState.set_user_percent, F.text)
+async def msg_adm_ref_percent_user(message: Message, state: FSMContext, repo: Repository) -> None:
+    raw = (message.text or "").strip()
+    data = await state.get_data()
+    user_id = int(data["ref_target_user_id"])
+
+    if raw == "-":
+        user = await repo.set_user_custom_referral_percent(user_id, None)
+        await state.clear()
+        if user:
+            await message.answer("✅ Персональный процент сброшен на общий.")
+        await _render_admin_referrals_view(message, repo)
+        return
+
+    try:
+        val = float(raw.replace(",", ".").replace("%", ""))
+    except ValueError:
+        await message.answer("Введите число от 0 до 50 (или «-» для сброса).")
+        return
+    if val < 0 or val > 50:
+        await message.answer("Допустимый диапазон реферального процента: от 0 до 50%.")
+        return
+
+    user = await repo.set_user_custom_referral_percent(user_id, val)
+    await state.clear()
+    if user:
+        await message.answer(f"✅ Персональный реф. процент установлен: <b>{fmt_percent(val)}</b>")
+    await _render_admin_referrals_view(message, repo)
 
 
 @router.callback_query(F.data == "adm:settings")
 async def cb_adm_settings(call: CallbackQuery, state: FSMContext, repo: Repository) -> None:
     await state.clear()
-    enabled = await repo.is_orders_enabled()
-    cost = await repo.get_delivery_cost()
-    status = "✅ Включён" if enabled else "⏸ Приостановлен"
-    await edit_or_send(
-        call,
-        f"⚙️ <b>Настройки магазина</b>\n\nПриём заказов: <b>{status}</b>\nДоставка до дома: <b>{fmt_price(cost)}</b>",
-        reply_markup=admin_settings_kb(enabled, cost),
-    )
+    await _render_admin_settings_view(call, repo)
     await call.answer()
 
 
@@ -755,15 +894,76 @@ async def cb_adm_settings(call: CallbackQuery, state: FSMContext, repo: Reposito
 async def cb_adm_toggle_orders(call: CallbackQuery, repo: Repository) -> None:
     enabled = await repo.is_orders_enabled()
     await repo.set_setting(SETTING_ORDERS_ENABLED, "0" if enabled else "1")
-    new_enabled = not enabled
-    cost = await repo.get_delivery_cost()
-    status = "✅ Включён" if new_enabled else "⏸ Приостановлен"
+    await _render_admin_settings_view(call, repo)
+    await call.answer("Обновлено")
+
+
+@router.callback_query(F.data == "adm_set:toggle_ref")
+async def cb_adm_toggle_ref(call: CallbackQuery, repo: Repository) -> None:
+    enabled = await repo.is_referral_enabled()
+    await repo.set_setting(SETTING_REFERRAL_ENABLED, "0" if enabled else "1")
+    await _render_admin_referrals_view(call, repo)
+    await call.answer("Реф. система обновлена")
+
+
+@router.callback_query(F.data == "adm_set:ref_percent")
+async def cb_adm_set_ref_percent(call: CallbackQuery, state: FSMContext, repo: Repository) -> None:
+    cur = await repo.get_referral_percent()
+    await state.set_state(AdminSettingsState.referral_percent)
     await edit_or_send(
         call,
-        f"⚙️ <b>Настройки магазина</b>\n\nПриём заказов: <b>{status}</b>\nДоставка до дома: <b>{fmt_price(cost)}</b>",
-        reply_markup=admin_settings_kb(new_enabled, cost),
+        f"🎁 Текущий общий реферальный процент: <b>{fmt_percent(cur)}</b>.\n\n"
+        f"Введите новый процент от 0 до 50 (например, <code>5</code>, <code>7.5</code> или <code>10</code>):",
+        reply_markup=admin_back_kb("adm:referrals"),
     )
-    await call.answer("Обновлено")
+    await call.answer()
+
+
+@router.message(AdminSettingsState.referral_percent, F.text)
+async def msg_adm_set_ref_percent(message: Message, state: FSMContext, repo: Repository) -> None:
+    raw = (message.text or "").strip().replace(",", ".").replace("%", "")
+    try:
+        val = float(raw)
+    except ValueError:
+        await message.answer("Введите корректное число (например, 5 или 7.5).")
+        return
+    if val < 0 or val > 50:
+        await message.answer("Укажите процент в диапазоне от 0 до 50.")
+        return
+    saved = await repo.set_referral_percent(val)
+    await state.clear()
+    await message.answer(f"✅ Общий реферальный процент обновлён: <b>{fmt_percent(saved)}</b>")
+    await _render_admin_referrals_view(message, repo)
+
+
+@router.callback_query(F.data == "adm_set:ref_max_pay")
+async def cb_adm_set_ref_max_pay(call: CallbackQuery, state: FSMContext, repo: Repository) -> None:
+    cur = await repo.get_referral_max_pay_percent()
+    await state.set_state(AdminSettingsState.referral_max_pay_percent)
+    await edit_or_send(
+        call,
+        f"💳 Текущий лимит оплаты бонусами: <b>{fmt_percent(cur)}</b> от суммы товаров.\n\n"
+        f"Введите новый лимит от 0 до 100 (например, <code>30</code>, <code>50</code> или <code>100</code>):",
+        reply_markup=admin_back_kb("adm:referrals"),
+    )
+    await call.answer()
+
+
+@router.message(AdminSettingsState.referral_max_pay_percent, F.text)
+async def msg_adm_set_ref_max_pay(message: Message, state: FSMContext, repo: Repository) -> None:
+    raw = (message.text or "").strip().replace(",", ".").replace("%", "")
+    try:
+        val = float(raw)
+    except ValueError:
+        await message.answer("Введите корректное число от 0 до 100.")
+        return
+    if val < 0 or val > 100:
+        await message.answer("Укажите процент в диапазоне от 0 до 100.")
+        return
+    saved = await repo.set_referral_max_pay_percent(val)
+    await state.clear()
+    await message.answer(f"✅ Макс. оплата бонусами обновлена: <b>{fmt_percent(saved)}</b>")
+    await _render_admin_referrals_view(message, repo)
 
 
 @router.callback_query(F.data == "adm_set:delivery")
@@ -783,11 +983,8 @@ async def msg_adm_set_delivery(message: Message, state: FSMContext, repo: Reposi
         return
     await repo.set_setting(SETTING_DELIVERY_COST, str(kopecks))
     await state.clear()
-    enabled = await repo.is_orders_enabled()
-    await message.answer(
-        f"✅ Стоимость доставки обновлена: {fmt_price(kopecks)}",
-        reply_markup=admin_settings_kb(enabled, kopecks),
-    )
+    await message.answer(f"✅ Стоимость доставки обновлена: {fmt_price(kopecks)}")
+    await _render_admin_settings_view(message, repo)
 
 
 @router.callback_query(F.data == "adm_set:welcome")
@@ -801,11 +998,16 @@ async def cb_adm_set_welcome(call: CallbackQuery, state: FSMContext) -> None:
 
 @router.message(AdminSettingsState.welcome_text, F.text)
 async def msg_adm_set_welcome(message: Message, state: FSMContext, repo: Repository) -> None:
-    await repo.set_setting(SETTING_WELCOME_TEXT, message.text or "")
+    new_text = message.text or ""
+    try:
+        await message.answer(f"Предпросмотр:\n\n{new_text}")
+    except TelegramBadRequest:
+        await message.answer("⚠️ Ошибка в HTML-разметке! Проверьте закрывающие теги и отправьте текст снова.")
+        return
+    await repo.set_setting(SETTING_WELCOME_TEXT, new_text)
     await state.clear()
-    enabled = await repo.is_orders_enabled()
-    cost = await repo.get_delivery_cost()
-    await message.answer("✅ Текст приветствия обновлён!", reply_markup=admin_settings_kb(enabled, cost))
+    await message.answer("✅ Текст приветствия обновлён!")
+    await _render_admin_settings_view(message, repo)
 
 
 @router.callback_query(F.data == "adm_set:help")
@@ -819,11 +1021,16 @@ async def cb_adm_set_help(call: CallbackQuery, state: FSMContext) -> None:
 
 @router.message(AdminSettingsState.help_text, F.text)
 async def msg_adm_set_help(message: Message, state: FSMContext, repo: Repository) -> None:
-    await repo.set_setting(SETTING_HELP_TEXT, message.text or "")
+    new_text = message.text or ""
+    try:
+        await message.answer(f"Предпросмотр:\n\n{new_text}")
+    except TelegramBadRequest:
+        await message.answer("⚠️ Ошибка в HTML-разметке! Проверьте закрывающие теги и отправьте текст снова.")
+        return
+    await repo.set_setting(SETTING_HELP_TEXT, new_text)
     await state.clear()
-    enabled = await repo.is_orders_enabled()
-    cost = await repo.get_delivery_cost()
-    await message.answer("✅ Текст раздела «Помощь» обновлён!", reply_markup=admin_settings_kb(enabled, cost))
+    await message.answer("✅ Текст раздела «Помощь» обновлён!")
+    await _render_admin_settings_view(message, repo)
 
 
 @router.callback_query(F.data == "adm:stats")

@@ -46,3 +46,10 @@ class AdminSettingsState(StatesGroup):
     delivery_cost = State()
     welcome_text = State()
     help_text = State()
+    referral_percent = State()
+    referral_max_pay_percent = State()
+
+
+class AdminReferralState(StatesGroup):
+    set_user_target = State()
+    set_user_percent = State()

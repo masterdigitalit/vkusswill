@@ -4,12 +4,12 @@ import math
 
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.filters import CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message
 
 from bot.config import Settings
-from bot.db.models import OrderStatus
+from bot.db.models import REFERRAL_TX_LABELS, OrderStatus
 from bot.db.repository import (
     SETTING_HELP_TEXT,
     SETTING_WELCOME_TEXT,
@@ -22,14 +22,17 @@ from bot.keyboards.customer import (
     main_menu_kb,
     product_card_kb,
     products_page_kb,
+    referral_kb,
     search_results_kb,
     user_order_detail_kb,
     user_orders_kb,
 )
+from bot.services.notifications import notify_referrer_new_referral
 from bot.states import SearchState
 from bot.utils.formatting import (
     edit_or_send,
     escape,
+    fmt_percent,
     fmt_price,
     render_order_card,
     render_product_card,
@@ -38,6 +41,20 @@ from bot.utils.formatting import (
 router = Router(name="customer")
 
 PAGE_SIZE = 6
+_BOT_USERNAME_CACHE: str = ""
+
+
+async def _get_bot_username(bot: Bot, settings: Settings) -> str:
+    global _BOT_USERNAME_CACHE
+    if settings.bot_username.strip():
+        return settings.bot_username.strip().lstrip("@")
+    if not _BOT_USERNAME_CACHE:
+        try:
+            me = await bot.get_me()
+            _BOT_USERNAME_CACHE = me.username or ""
+        except Exception:
+            pass
+    return _BOT_USERNAME_CACHE
 
 
 async def _show_home(
@@ -58,17 +75,31 @@ async def _show_home(
 @router.message(CommandStart())
 async def cmd_start(
     message: Message,
+    command: CommandObject,
     state: FSMContext,
     repo: Repository,
+    bot: Bot,
     settings: Settings,
 ) -> None:
     await state.clear()
     if message.from_user:
-        await repo.get_or_create_user(
+        user = await repo.get_or_create_user(
             telegram_id=message.from_user.id,
             username=message.from_user.username,
             name=message.from_user.full_name,
         )
+        arg = (command.args or "").strip()
+        if arg.lower().startswith("ref_"):
+            code = arg[4:].strip()
+            ok, _msg, referrer = await repo.bind_referrer(user.id, code)
+            if ok and referrer is not None:
+                eff_pct = await repo.get_effective_referral_percent(referrer)
+                invited_name = message.from_user.full_name or message.from_user.username or "новый клиент"
+                await notify_referrer_new_referral(bot, referrer.telegram_id, invited_name, eff_pct)
+                await message.answer(
+                    "🎁 <b>Вы перешли по приглашению друга!</b>\n"
+                    "Реферальная привязка активирована — делайте покупки, а также приглашайте своих друзей в разделе «🎁 Рефералы»."
+                )
         await _show_home(message, repo, settings, message.from_user.id)
 
 
@@ -380,6 +411,98 @@ async def cb_my_order_cancel(
             except Exception:
                 pass
     await call.answer("Заказ отменён")
+
+
+# ---------------- Referral Program ----------------
+
+
+async def _render_referral_view(
+    target: CallbackQuery | Message,
+    repo: Repository,
+    bot: Bot,
+    settings: Settings,
+    user_tg_id: int,
+    username: str | None = None,
+    full_name: str | None = None,
+) -> None:
+    user = await repo.get_or_create_user(user_tg_id, username=username, name=full_name)
+    summary = await repo.get_user_referral_summary(user.id)
+    bot_username = await _get_bot_username(bot, settings)
+    ref_code = summary["referral_code"]
+    ref_link = f"https://t.me/{bot_username}?start=ref_{ref_code}" if bot_username else None
+
+    status_line = (
+        f"Ставка вознаграждения: <b>{fmt_percent(summary['effective_percent'])}</b>"
+        + (" <i>(персональная)</i>" if summary["custom_percent"] is not None else "")
+        if summary["referral_enabled"]
+        else "⏸ <i>Реферальная программа временно приостановлена</i>"
+    )
+    lines = [
+        "🎁 <b>Реферальная программа</b>\n",
+        status_line,
+        f"Оплата бонусами: до <b>{fmt_percent(summary['max_pay_percent'])}</b> от суммы товаров\n",
+        f"💰 Бонусный баланс: <b>{fmt_price(summary['balance'])}</b>",
+        f"🏆 Всего заработано: <b>{fmt_price(summary['total_earned'])}</b>",
+        f"👥 Приглашено друзей: <b>{summary['invited_count']}</b> (с заказами: {summary['active_invited_count']})\n",
+        f"🔑 Ваш код: <code>{escape(ref_code)}</code>",
+    ]
+    if ref_link:
+        lines.append(f"🔗 Ваша ссылка:\n<code>{escape(ref_link)}</code>")
+    lines.append(
+        "\n<i>Делитесь ссылкой с друзьями — после каждого выполненного заказа друга вы получаете бонусы, которыми можно оплачивать свои заказы!</i>"
+    )
+
+    txs = summary.get("transactions", [])[:5]
+    if txs:
+        lines.append("\n<b>Последние операции:</b>")
+        for tx in txs:
+            sign = "+" if tx["amount"] > 0 else ""
+            lbl = REFERRAL_TX_LABELS.get(tx["tx_type"], tx["tx_type"])
+            lines.append(f"• {lbl}: <b>{sign}{fmt_price(tx['amount'])}</b>")
+
+    await edit_or_send(target, "\n".join(lines), reply_markup=referral_kb(ref_link))
+
+
+@router.message(Command("ref"))
+async def cmd_referral(
+    message: Message,
+    state: FSMContext,
+    repo: Repository,
+    bot: Bot,
+    settings: Settings,
+) -> None:
+    await state.clear()
+    if message.from_user:
+        await _render_referral_view(
+            message,
+            repo,
+            bot,
+            settings,
+            message.from_user.id,
+            username=message.from_user.username,
+            full_name=message.from_user.full_name,
+        )
+
+
+@router.callback_query(F.data == "menu:referral")
+async def cb_referral(
+    call: CallbackQuery,
+    state: FSMContext,
+    repo: Repository,
+    bot: Bot,
+    settings: Settings,
+) -> None:
+    await state.clear()
+    await _render_referral_view(
+        call,
+        repo,
+        bot,
+        settings,
+        call.from_user.id,
+        username=call.from_user.username,
+        full_name=call.from_user.full_name,
+    )
+    await call.answer()
 
 
 # ---------------- Help ----------------

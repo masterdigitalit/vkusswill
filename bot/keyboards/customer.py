@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import Sequence
+from typing import Optional, Sequence
+from urllib.parse import quote
 
 from aiogram.types import (
     InlineKeyboardButton,
@@ -46,11 +47,22 @@ def main_menu_kb(is_admin: bool = False, webapp_url: str = "") -> InlineKeyboard
     b.button(text="🔍 Поиск", callback_data="menu:search")
     b.button(text="🛒 Корзина", callback_data="menu:cart")
     b.button(text="📦 Мои заказы", callback_data="menu:orders")
+    b.button(text="🎁 Рефералы", callback_data="menu:referral")
     b.button(text="ℹ️ Помощь", callback_data="menu:help")
     if is_admin:
         b.button(text="⚙️ Админ-панель", callback_data="adm:menu")
-    b.adjust(1, 2, 2, 1, 1) if webapp_url else b.adjust(2, 2, 1, 1)
+    b.adjust(1, 2, 2, 2, 1) if webapp_url else b.adjust(2, 2, 2, 1)
     return b.as_markup()
+
+
+def referral_kb(referral_link: Optional[str] = None) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if referral_link:
+        share_text = "Свежие продукты со скидкой 50% по Москве! Переходи по моей ссылке:"
+        share_url = f"https://t.me/share/url?url={quote(referral_link, safe='')}&text={quote(share_text, safe='')}"
+        rows.append([InlineKeyboardButton(text="📤 Поделиться ссылкой", url=share_url)])
+    rows.append([InlineKeyboardButton(text="⬅️ Главное меню", callback_data="menu:home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def categories_kb(categories: Sequence[Category]) -> InlineKeyboardMarkup:
@@ -273,9 +285,22 @@ def checkout_payment_kb(online_enabled: bool) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-def checkout_confirm_kb(privacy_url: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
+def checkout_confirm_kb(
+    privacy_url: str,
+    *,
+    available_bonus: int = 0,
+    use_bonus: bool = False,
+) -> InlineKeyboardMarkup:
+    rows: list[list[InlineKeyboardButton]] = []
+    if available_bonus > 0:
+        bonus_label = (
+            f"✅ Бонусы применены (−{fmt_price(available_bonus)}) — отменить"
+            if use_bonus
+            else f"🎁 Списать бонусы (−{fmt_price(available_bonus)})"
+        )
+        rows.append([InlineKeyboardButton(text=bonus_label, callback_data="co_toggle_bonus")])
+    rows.extend(
+        [
             [InlineKeyboardButton(text="✅ Подтвердить заказ", callback_data="co_confirm")],
             [InlineKeyboardButton(text="📄 Политика ПДн (152-ФЗ)", url=privacy_url)],
             [
@@ -284,3 +309,4 @@ def checkout_confirm_kb(privacy_url: str) -> InlineKeyboardMarkup:
             ],
         ]
     )
+    return InlineKeyboardMarkup(inline_keyboard=rows)

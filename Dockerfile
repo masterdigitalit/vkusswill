@@ -9,6 +9,7 @@ COPY pyproject.toml ./
 RUN pip install --no-cache-dir .
 
 COPY bot ./bot
+COPY webapp ./webapp
 
 RUN mkdir -p /app/data
 

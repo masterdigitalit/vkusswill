@@ -13,7 +13,7 @@ from bot.db.models import (
     OrderStatus,
     Product,
 )
-from bot.utils.formatting import fmt_price
+from bot.utils.formatting import fmt_percent, fmt_price
 
 
 def admin_menu_kb() -> InlineKeyboardMarkup:
@@ -21,10 +21,11 @@ def admin_menu_kb() -> InlineKeyboardMarkup:
     b.button(text="📦 Заказы", callback_data="adm:orders")
     b.button(text="🛒 Товары", callback_data="adm:products")
     b.button(text="📂 Категории", callback_data="adm:categories")
+    b.button(text="🎁 Рефералы", callback_data="adm:referrals")
     b.button(text="⚙️ Настройки", callback_data="adm:settings")
     b.button(text="📊 Статистика", callback_data="adm:stats")
     b.button(text="🏠 В магазин", callback_data="menu:home")
-    b.adjust(2, 2, 1, 1)
+    b.adjust(2, 2, 2, 1)
     return b.as_markup()
 
 
@@ -225,17 +226,45 @@ def admin_order_oos_kb(order: Order) -> InlineKeyboardMarkup:
     return b.as_markup()
 
 
-# ---------------- Settings ----------------
+# ---------------- Settings & Referrals ----------------
 
 
-def admin_settings_kb(orders_enabled: bool, delivery_cost: int) -> InlineKeyboardMarkup:
+def admin_settings_kb(
+    orders_enabled: bool,
+    delivery_cost: int,
+    *,
+    referral_enabled: bool = True,
+    referral_percent: float = 5.0,
+    referral_max_pay_percent: float = 50.0,
+) -> InlineKeyboardMarkup:
     toggle = "⏸ Выключить приём заказов" if orders_enabled else "▶️ Включить приём заказов"
+    ref_toggle = "⏸ Выключить реф. систему" if referral_enabled else "▶️ Включить реф. систему"
     return InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(text=f"🚚 Стоимость доставки ({fmt_price(delivery_cost)})", callback_data="adm_set:delivery")],
+            [InlineKeyboardButton(text=f"🎁 Реф. процент ({fmt_percent(referral_percent)})", callback_data="adm_set:ref_percent")],
+            [InlineKeyboardButton(text=f"💳 Макс. оплата бонусами ({fmt_percent(referral_max_pay_percent)})", callback_data="adm_set:ref_max_pay")],
+            [InlineKeyboardButton(text=ref_toggle, callback_data="adm_set:toggle_ref")],
             [InlineKeyboardButton(text="👋 Текст приветствия", callback_data="adm_set:welcome")],
             [InlineKeyboardButton(text="ℹ️ Текст раздела «Помощь»", callback_data="adm_set:help")],
             [InlineKeyboardButton(text=toggle, callback_data="adm_set:toggle_orders")],
+            [InlineKeyboardButton(text="⬅️ В админ-меню", callback_data="adm:menu")],
+        ]
+    )
+
+
+def admin_referrals_kb(
+    referral_enabled: bool,
+    referral_percent: float,
+    referral_max_pay_percent: float,
+) -> InlineKeyboardMarkup:
+    ref_toggle = "⏸ Выключить реф. систему" if referral_enabled else "▶️ Включить реф. систему"
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text=f"✏️ Изменить реф. процент ({fmt_percent(referral_percent)})", callback_data="adm_set:ref_percent")],
+            [InlineKeyboardButton(text=f"💳 Макс. оплата бонусами ({fmt_percent(referral_max_pay_percent)})", callback_data="adm_set:ref_max_pay")],
+            [InlineKeyboardButton(text="👤 Персональный % партнёру", callback_data="adm_ref:custom")],
+            [InlineKeyboardButton(text=ref_toggle, callback_data="adm_set:toggle_ref")],
             [InlineKeyboardButton(text="⬅️ В админ-меню", callback_data="adm:menu")],
         ]
     )

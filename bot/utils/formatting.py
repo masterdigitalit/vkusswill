@@ -18,10 +18,20 @@ from bot.db.models import (
 
 def fmt_price(kopecks: int) -> str:
     """Format kopecks integer into readable RUB string."""
-    rub = kopecks / 100
-    if kopecks % 100 == 0:
-        return f"{int(rub):,} ₽".replace(",", " ")
-    return f"{rub:,.2f} ₽".replace(",", " ")
+    sign = "−" if kopecks < 0 else ""
+    abs_k = abs(kopecks)
+    rub = abs_k / 100
+    if abs_k % 100 == 0:
+        return f"{sign}{int(rub):,} ₽".replace(",", " ")
+    return f"{sign}{rub:,.2f} ₽".replace(",", " ")
+
+
+def fmt_percent(value: float) -> str:
+    """Format percentage nicely without trailing .0 (e.g. 5%, 7.5%)."""
+    rounded = round(float(value), 2)
+    if rounded == int(rounded):
+        return f"{int(rounded)}%"
+    return f"{rounded:g}%"
 
 
 def parse_price_to_kopecks(text: str) -> Optional[int]:
@@ -88,8 +98,17 @@ def render_order_card(order: Order, *, for_admin: bool = False) -> str:
             lines.append(f"• {escape(item.product_name)} × {item.quantity} — {subtotal}")
 
     lines.append(f"\nТовары: {fmt_price(order.items_total)}")
+    if getattr(order, "bonus_used", 0) > 0:
+        lines.append(f"🎁 Списано бонусов: −{fmt_price(order.bonus_used)}")
     lines.append(f"Доставка: {fmt_price(order.delivery_cost)}")
     lines.append(f"<b>Итого: {fmt_price(order.total_amount)}</b>")
+    if for_admin and getattr(order, "referral_reward", 0) > 0:
+        pct_str = (
+            f" ({fmt_percent(order.referral_percent_applied)})"
+            if order.referral_percent_applied is not None
+            else ""
+        )
+        lines.append(f"🤝 Реф. начисление рефереру: {fmt_price(order.referral_reward)}{pct_str}")
     lines.append(f"\nОплата: {pay_method} ({pay_status})")
     if order.cancel_reason:
         lines.append(f"❗ Причина отмены: {escape(order.cancel_reason)}")

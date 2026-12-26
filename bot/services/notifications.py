@@ -10,7 +10,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
 from bot.config import Settings
 from bot.db.models import Order, OrderStatus, PaymentMethod
 from bot.db.repository import Repository
-from bot.utils.formatting import escape, fmt_price, render_order_card
+from bot.utils.formatting import escape, fmt_percent, fmt_price, render_order_card
 
 logger = logging.getLogger(__name__)
 
@@ -128,3 +128,42 @@ async def notify_customer_status_change(
         await bot.send_message(order.user.telegram_id, text)
     except Exception as exc:
         logger.warning("Failed to notify customer %s: %s", order.user.telegram_id, exc)
+
+
+async def notify_referrer_new_referral(
+    bot: Bot,
+    referrer_telegram_id: int,
+    invited_name: str,
+    effective_percent: float,
+) -> None:
+    try:
+        await bot.send_message(
+            referrer_telegram_id,
+            f"🤝 <b>По вашей реферальной ссылке присоединился {escape(invited_name)}!</b>\n"
+            f"Вы будете получать <b>{fmt_percent(effective_percent)}</b> бонусами с его выполненных заказов.",
+        )
+    except Exception as exc:
+        logger.warning("Failed to notify referrer %s about new referral: %s", referrer_telegram_id, exc)
+
+
+async def notify_referrer_reward(
+    bot: Bot,
+    reward_event: Optional[dict[str, object]],
+) -> None:
+    if not reward_event:
+        return
+    try:
+        tg_id = int(reward_event["referrer_telegram_id"])  # type: ignore[arg-type]
+        order_number = str(reward_event["order_number"])
+        reward = int(reward_event["reward"])  # type: ignore[arg-type]
+        percent = float(reward_event["percent"])  # type: ignore[arg-type]
+        new_balance = int(reward_event["new_balance"])  # type: ignore[arg-type]
+        await bot.send_message(
+            tg_id,
+            f"🎁 <b>Реферальный бонус начислен!</b>\n\n"
+            f"Выполнен заказ приглашённого друга (№{escape(order_number)}).\n"
+            f"Начислено: <b>+{fmt_price(reward)}</b> ({fmt_percent(percent)})\n"
+            f"Текущий бонусный баланс: <b>{fmt_price(new_balance)}</b>",
+        )
+    except Exception as exc:
+        logger.warning("Failed to notify referrer about reward: %s", exc)

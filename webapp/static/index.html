@@ -507,6 +507,10 @@
         </div>
       </div>
       <div class="top-right">
+        <button id="refBtn" class="nav-btn">
+          <span class="ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 12 20 22 4 22 4 12"/><rect width="20" height="5" x="2" y="7"/><line x1="12" x2="12" y1="22" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/></svg></span>
+          <span>Бонусы</span>
+        </button>
         <button id="ordersBtn" class="nav-btn">
           <span class="ico"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg></span>
           <span>Заказы</span>
@@ -562,6 +566,18 @@
         </button>
       </div>
       <div id="myOrdersList"></div>
+    </div>
+
+    <!-- CUSTOMER REFERRAL VIEW -->
+    <div id="referralView" style="display:none;">
+      <div class="row-between" style="margin-bottom:14px;">
+        <h2 style="font-size:20px;font-weight:800;letter-spacing:-0.025em;">Реферальная программа</h2>
+        <button class="btn-sm neutral" onclick="setMode('store')">
+          <span class="ico"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg></span>
+          <span>В каталог</span>
+        </button>
+      </div>
+      <div id="referralContent"></div>
     </div>
 
     <!-- ADMIN VIEW -->
@@ -635,6 +651,9 @@
       chart: (s=15) => svg('<line x1="18" x2="18" y1="20" y2="10"/><line x1="12" x2="12" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="14"/>', s),
       scale: (s=13) => svg('<path d="M12 3v18"/><path d="m8 7 4-4 4 4"/><path d="M3 14h18"/><path d="M5 14a4 4 0 0 0 8 0"/><path d="M11 14a4 4 0 0 0 8 0"/>', s),
       xCircle: (s=14) => svg('<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>', s),
+      gift: (s=15) => svg('<polyline points="20 12 20 22 4 22 4 12"/><rect width="20" height="5" x="2" y="7"/><line x1="12" x2="12" y1="22" y2="7"/><path d="M12 7H7.5a2.5 2.5 0 0 1 0-5C11 2 12 7 12 7z"/><path d="M12 7h4.5a2.5 2.5 0 0 0 0-5C13 2 12 7 12 7z"/>', s),
+      copy: (s=14) => svg('<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>', s),
+      share: (s=14) => svg('<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" x2="15.42" y1="13.51" y2="17.49"/><line x1="15.41" x2="8.59" y1="6.51" y2="10.49"/>', s),
       /* Category SVG icons */
       catDairy: (s=15) => svg('<path d="M8 2h8"/><path d="M9 2v2.789a4 4 0 0 1-.672 2.219l-.656.984A4 4 0 0 0 7 10.212V20a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2v-9.789a4 4 0 0 0-.672-2.219l-.656-.984A4 4 0 0 1 15 4.788V2"/><path d="M7 15a6.472 6.472 0 0 1 5 0 6.47 6.47 0 0 0 5 0"/>', s),
       catBakery: (s=15) => svg('<path d="M4.6 13.11 5.79 10.2A4 4 0 0 1 9.5 7.7h5a4 4 0 0 1 3.71 2.5l1.19 2.91a3 3 0 0 1-2.78 4.19H7.38a3 3 0 0 1-2.78-4.19Z"/><path d="m10 7.7-1 9.6"/><path d="m14 7.7 1 9.6"/>', s),
@@ -683,13 +702,42 @@
       toastTimer = setTimeout(() => el.classList.remove("show"), 2200);
     }
 
-    const apiHeaders = () => {
-      const h = { "Content-Type": "application/json" };
+    const escHtml = (s) =>
+      String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+    const safeUrl = (u) => {
+      const s = String(u || "").trim();
+      if (!s) return "";
+      const low = s.toLowerCase();
+      if (low.startsWith("/uploads/") || low.startsWith("https://") || low.startsWith("http://")) return s;
+      return "";
+    };
+
+    const fmtPct = (v) => {
+      const n = Math.round((Number(v) || 0) * 100) / 100;
+      return (Number.isInteger(n) ? String(n) : String(n)) + "%";
+    };
+
+    const authHeaders = () => {
+      const h = {};
+      if (tg && tg.initData) h["X-Telegram-Init-Data"] = tg.initData;
       if (tgUser && tgUser.id) h["X-Telegram-Id"] = String(tgUser.id);
       return h;
     };
 
-    let catalog = { is_admin: false, online_payment_enabled: false, categories: [], products: [], delivery_cost: 9900 };
+    const apiHeaders = () => ({ "Content-Type": "application/json", ...authHeaders() });
+
+    let catalog = {
+      is_admin: false,
+      online_payment_enabled: false,
+      categories: [],
+      products: [],
+      delivery_cost: 9900,
+      referral_enabled: true,
+      referral_percent: 5,
+      referral_max_pay_percent: 50,
+      referral_balance: 0,
+    };
     let activeCatId = 0;
     let searchQuery = "";
     let currentMode = "store";
@@ -757,8 +805,10 @@
     function productMedia(p, size = 44) {
       const cat = catalog.categories.find(c => c.id === p.category_id);
       const fallback = catIcon(cat ? cat.name : "", size);
-      if (!p.image_url) return fallback;
-      return `<img src="${p.image_url}" alt="${p.name}" loading="lazy" onerror="this.parentElement.classList.add('fallback-art');this.outerHTML=catIcon('${cat ? stripEmoji(cat.name) : ""}', ${size});" />`;
+      const url = safeUrl(p.image_url);
+      if (!url) return fallback;
+      const safeCat = escHtml(cat ? stripEmoji(cat.name) : "").replace(/'/g, "");
+      return `<img src="${escHtml(url)}" alt="${escHtml(p.name)}" loading="lazy" onerror="this.parentElement.classList.add('fallback-art');this.outerHTML=catIcon('${safeCat}', ${size});" />`;
     }
 
     function openProductSheet(prodId) {
@@ -777,10 +827,10 @@
             ${productMedia(p, 72)}
           </div>
           <div class="fm-body">
-            <div class="fm-title">${p.name}</div>
+            <div class="fm-title">${escHtml(p.name)}</div>
             <div class="fm-meta">
-              ${p.weight ? `<span class="fm-tag">${ICONS.scale(13)} ${p.weight}</span>` : ""}
-              ${cat ? `<span class="fm-tag">${catIcon(cat.name, 13)} ${stripEmoji(cat.name)}</span>` : ""}
+              ${p.weight ? `<span class="fm-tag">${ICONS.scale(13)} ${escHtml(p.weight)}</span>` : ""}
+              ${cat ? `<span class="fm-tag">${catIcon(cat.name, 13)} ${escHtml(stripEmoji(cat.name))}</span>` : ""}
             </div>
             <div class="fm-price-card">
               <div class="bolt-prices" style="margin:0;align-items:baseline;">
@@ -789,7 +839,7 @@
               </div>
               <span class="fm-save-pill tabular">${ICONS.tag(13)} Выгода ${fmt(save)}</span>
             </div>
-            <p class="fm-desc">${p.description || "Свежий продукт под заказ. Выкупаем в магазине в день доставки со скидкой 50% от розничной цены."}</p>
+            <p class="fm-desc">${escHtml(p.description || "Свежий продукт под заказ. Выкупаем в магазине в день доставки со скидкой 50% от розничной цены.")}</p>
             <div class="fm-perks">
               <div class="fm-perk">${ICONS.bag(16)}<span>Свежий выкуп в день вашего заказа</span></div>
               <div class="fm-perk">${ICONS.truck(16)}<span>У метро — 0 ₽, до дома — ${fmt(catalog.delivery_cost)}</span></div>
@@ -827,7 +877,7 @@
       catalog.categories.forEach(c => {
         const b = document.createElement("button");
         b.className = "cat-btn" + (activeCatId === c.id ? " active" : "");
-        b.innerHTML = `${catIcon(c.name, 14)}<span>${stripEmoji(c.name)}</span>`;
+        b.innerHTML = `${catIcon(c.name, 14)}<span>${escHtml(stripEmoji(c.name))}</span>`;
         b.onclick = () => { haptic("light"); activeCatId = c.id; renderCategories(); renderProducts(); };
         el.appendChild(b);
       });
@@ -886,8 +936,8 @@
               <span class="bolt-price tabular">${fmt(p.our_price)}</span>
               <span class="bolt-old tabular">${fmt(p.vv_price)}</span>
             </div>
-            <div class="bolt-title">${p.name}</div>
-            ${p.weight ? `<div class="bolt-weight">${p.weight}</div>` : ""}
+            <div class="bolt-title">${escHtml(p.name)}</div>
+            ${p.weight ? `<div class="bolt-weight">${escHtml(p.weight)}</div>` : ""}
           </div>
         `;
         grid.appendChild(card);
@@ -930,8 +980,8 @@
         return `
           <div class="cart-item">
             <div style="flex:1;min-width:0;">
-              <div style="font-size:14px;font-weight:700;">${p.name}</div>
-              <div class="tabular" style="font-size:12px;color:var(--ink-soft);margin-top:2px;">${p.weight} • ${fmt(p.our_price)} × ${qty} = <b style="color:var(--ink);">${fmt(p.our_price * qty)}</b></div>
+              <div style="font-size:14px;font-weight:700;">${escHtml(p.name)}</div>
+              <div class="tabular" style="font-size:12px;color:var(--ink-soft);margin-top:2px;">${escHtml(p.weight)} • ${fmt(p.our_price)} × ${qty} = <b style="color:var(--ink);">${fmt(p.our_price * qty)}</b></div>
             </div>
             <div class="bolt-stepper" style="box-shadow:none;">
               <button onclick="updateQty(${p.id}, -1); openCartModal();">${ICONS.minus(14)}</button>
@@ -942,11 +992,14 @@
         `;
       }).join("");
 
+      const maxBonusForCart = (catalog.referral_enabled && catalog.referral_balance > 0)
+        ? Math.min(catalog.referral_balance, Math.floor(itemsTotal * ((catalog.referral_max_pay_percent || 0) / 100)))
+        : 0;
       const defaultName = tgUser ? [tgUser.first_name, tgUser.last_name].filter(Boolean).join(" ") : "";
       openSheet("Оформление заказа", `
         <div>${itemsHtml}</div>
         <form id="checkoutForm">
-          <div class="form-group"><label>Ваше имя</label><input name="customer_name" required autocomplete="name" value="${defaultName}" placeholder="Иван" /></div>
+          <div class="form-group"><label>Ваше имя</label><input name="customer_name" required autocomplete="name" value="${escHtml(defaultName)}" placeholder="Иван" /></div>
           <div class="form-group"><label>Телефон</label><input name="customer_phone" type="tel" inputmode="tel" autocomplete="tel" required placeholder="+7 999 123-45-67" /></div>
           <div class="form-group">
             <label>Способ получения</label>
@@ -964,6 +1017,12 @@
               <option value="online">Онлайн (ЮKassa: карта / СБП)</option>
             </select>
           </div>
+          ${maxBonusForCart > 0 ? `
+            <label style="display:flex;align-items:center;gap:10px;margin-top:12px;padding:12px 14px;border-radius:14px;background:var(--brand-soft);cursor:pointer;font-size:13px;font-weight:700;color:#16794a;">
+              <input type="checkbox" name="use_bonus" id="useBonusCheck" style="width:18px;height:18px;accent-color:var(--brand);" />
+              <span>Списать бонусы (−${fmt(maxBonusForCart)} из ${fmt(catalog.referral_balance)})</span>
+            </label>
+          ` : ""}
           <div class="form-group"><label>Комментарий к заказу</label><input name="comment" enterkeyhint="done" placeholder="Пожелания по заменам, код домофона..." /></div>
           <div class="summary tabular" id="orderSummary"></div>
           <button type="submit" class="submit-btn" id="submitBtn">${ICONS.check(17)}<span>Подтвердить заказ</span></button>
@@ -973,16 +1032,22 @@
       const updateSummary = () => {
         const del = document.getElementById("deliverySelect").value;
         const delCost = del === "home" ? catalog.delivery_cost : 0;
+        const useBonusEl = document.getElementById("useBonusCheck");
+        const bonusDisc = (useBonusEl && useBonusEl.checked) ? maxBonusForCart : 0;
+        const finalPay = Math.max(0, itemsTotal - bonusDisc) + delCost;
         const { totalSavings } = cartStats();
         document.getElementById("addrLabel").textContent = del === "home" ? "Адрес доставки в Москве" : "Станция метро";
         document.getElementById("orderSummary").innerHTML = `
           <div class="row-between"><span>Товары</span><span>${fmt(itemsTotal)}</span></div>
+          ${bonusDisc > 0 ? `<div class="row-between" style="color:#16794a;font-weight:700;"><span>Реферальные бонусы</span><span>−${fmt(bonusDisc)}</span></div>` : ""}
           <div class="row-between"><span>Доставка</span><span>${fmt(delCost)}</span></div>
-          <div class="row-between" style="color:#16794a;font-weight:700;"><span>Ваша экономия</span><span>−${fmt(totalSavings)}</span></div>
-          <div class="row-between" style="font-size:17px;font-weight:800;margin-top:6px;padding-top:6px;border-top:1px solid var(--border);"><span>К оплате</span><span>${fmt(itemsTotal + delCost)}</span></div>
+          <div class="row-between" style="color:#16794a;font-weight:700;"><span>Ваша экономия</span><span>−${fmt(totalSavings + bonusDisc)}</span></div>
+          <div class="row-between" style="font-size:17px;font-weight:800;margin-top:6px;padding-top:6px;border-top:1px solid var(--border);"><span>К оплате</span><span>${fmt(finalPay)}</span></div>
         `;
       };
       document.getElementById("deliverySelect").onchange = updateSummary;
+      const bonusCheckbox = document.getElementById("useBonusCheck");
+      if (bonusCheckbox) bonusCheckbox.onchange = updateSummary;
       updateSummary();
 
       document.getElementById("checkoutForm").onsubmit = async (e) => {
@@ -990,6 +1055,7 @@
         const btn = document.getElementById("submitBtn");
         btn.disabled = true; btn.textContent = "Оформляем...";
         const fd = new FormData(e.target);
+        const useBonusEl = document.getElementById("useBonusCheck");
         const payload = {
           telegram_id: tgUser ? tgUser.id : 999999,
           username: tgUser ? tgUser.username : "webapp_demo",
@@ -1000,6 +1066,7 @@
           preferred_time: fd.get("preferred_time"),
           comment: fd.get("comment") || null,
           payment_method: fd.get("payment_method") || "cash",
+          use_bonus: Boolean(useBonusEl && useBonusEl.checked),
           items: Object.entries(cart).map(([id, qty]) => ({ product_id: Number(id), quantity: qty })),
         };
         try {
@@ -1009,6 +1076,7 @@
           haptic("success");
           Object.keys(cart).forEach(k => delete cart[k]);
           saveCartCache();
+          await loadCatalog();
           renderProducts(); renderCartDock();
           if (data.confirmation_url) {
             window.location.href = data.confirmation_url;
@@ -1017,7 +1085,7 @@
           openSheet("Заказ принят", `
             <div style="text-align:center;padding:18px 8px;">
               <div style="color:var(--brand);margin-bottom:10px;">${ICONS.checkCircle(52)}</div>
-              <h3 style="font-size:20px;font-weight:800;margin-bottom:6px;">Заказ №${data.number} оформлен</h3>
+              <h3 style="font-size:20px;font-weight:800;margin-bottom:6px;">Заказ №${escHtml(data.number)} оформлен</h3>
               <p style="color:var(--ink-soft);margin-bottom:18px;font-size:14px;line-height:1.5;">Итого: <b class="tabular" style="color:var(--ink);">${fmt(data.total_amount)}</b>. Уведомления о каждом этапе придут в Telegram-бот.</p>
               <button class="submit-btn" onclick="closeSheet(); setMode('orders');">Перейти в мои заказы</button>
             </div>
@@ -1055,28 +1123,28 @@
         const paySt = o.payment_status === "paid" ? "Оплачен" : (o.payment_status === "refunded" ? "Возврат" : "Ожидает оплаты");
         const itemsHtml = o.items.map(i => `
           <div class="order-item-row">
-            <span class="${i.out_of_stock ? "oos" : ""}">${i.product_name} × ${i.quantity}</span>
+            <span class="${i.out_of_stock ? "oos" : ""}">${escHtml(i.product_name)} × ${i.quantity}</span>
             <span class="tabular ${i.out_of_stock ? "oos" : ""}" style="font-weight:600;">${fmt(i.price * i.quantity)}</span>
           </div>
         `).join("");
         return `
           <div class="panel-card">
             <div class="row-between" style="margin-bottom:8px;">
-              <div><b style="font-size:15px;">Заказ №${o.number}</b> <span style="font-size:12px;color:var(--ink-soft);margin-left:4px;">${dt}</span></div>
-              <span class="status-badge st-${o.status}">${STATUS_META[o.status] || o.status}</span>
+              <div><b style="font-size:15px;">Заказ №${escHtml(o.number)}</b> <span style="font-size:12px;color:var(--ink-soft);margin-left:4px;">${escHtml(dt)}</span></div>
+              <span class="status-badge st-${escHtml(o.status)}">${escHtml(STATUS_META[o.status] || o.status)}</span>
             </div>
             <div style="display:flex;flex-direction:column;gap:3px;margin-bottom:8px;">
-              <div class="meta-line">${delIcon}<span>${delText}: <b style="color:var(--ink);">${o.address_or_metro}</b></span></div>
-              <div class="meta-line">${ICONS.clock(14)}<span>${o.preferred_time}</span></div>
+              <div class="meta-line">${delIcon}<span>${delText}: <b style="color:var(--ink);">${escHtml(o.address_or_metro)}</b></span></div>
+              <div class="meta-line">${ICONS.clock(14)}<span>${escHtml(o.preferred_time)}</span></div>
               <div class="meta-line">${ICONS.card(14)}<span>${payText} • ${paySt}</span></div>
             </div>
             <div>${itemsHtml}</div>
             <div class="tabular" style="margin-top:10px;font-size:15px;font-weight:800;">
-              Итого: ${fmt(o.total_amount)} <span style="font-weight:500;color:var(--ink-soft);font-size:12px;">(доставка ${fmt(o.delivery_cost)})</span>
+              Итого: ${fmt(o.total_amount)} <span style="font-weight:500;color:var(--ink-soft);font-size:12px;">(доставка ${fmt(o.delivery_cost)}${o.bonus_used > 0 ? `, бонусы −${fmt(o.bonus_used)}` : ""})</span>
             </div>
-            ${o.cancel_reason ? `<div style="margin-top:6px;font-size:12px;color:var(--sale);">Причина отмены: ${o.cancel_reason}</div>` : ""}
+            ${o.cancel_reason ? `<div style="margin-top:6px;font-size:12px;color:var(--sale);">Причина отмены: ${escHtml(o.cancel_reason)}</div>` : ""}
             <div class="btn-row">
-              ${o.payment_method === "online" && o.payment_status !== "paid" && o.status !== "cancelled"
+              ${o.payment_method === "online" && o.payment_status !== "paid" && o.status !== "cancelled" && o.total_amount > 0
                 ? `<a class="btn-sm brand" href="/pay/${o.id}">${ICONS.card(14)}<span>Оплатить картой / СБП</span></a>`
                 : ""}
               ${o.status === "new"
@@ -1091,8 +1159,110 @@
     async function cancelMyOrder(id) {
       if (!confirm("Отменить этот заказ?")) return;
       const res = await fetch(`/api/orders/${id}/cancel`, { method: "POST", headers: apiHeaders() });
-      if (res.ok) { showToast("Заказ отменён"); renderMyOrders(); }
+      if (res.ok) { showToast("Заказ отменён"); await loadCatalog(); renderMyOrders(); }
       else { const d = await res.json(); showToast(d.detail || "Не удалось отменить"); }
+    }
+
+    // ---------------- Customer Referral Program ----------------
+
+    async function renderMyReferral() {
+      const box = document.getElementById("referralContent");
+      box.innerHTML = `<div class="empty">Загрузка реферальной программы...</div>`;
+      const res = await fetch("/api/referral", { headers: apiHeaders(), cache: "no-store" });
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}));
+        box.innerHTML = `<div class="panel-card empty">${escHtml(d.detail || "Откройте магазин через Telegram для доступа к бонусам")}</div>`;
+        return;
+      }
+      const r = await res.json();
+      const shareText = encodeURIComponent("Свежие продукты со скидкой 50% по Москве! Переходи по моей ссылке:");
+      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(r.referral_link || "")}&text=${shareText}`;
+      const txHtml = (r.transactions || []).length
+        ? r.transactions.map(tx => {
+            const dt = tx.created_at ? new Date(tx.created_at).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+            const pos = tx.amount >= 0;
+            return `
+              <div class="order-item-row">
+                <div>
+                  <div style="font-weight:600;font-size:13px;">${escHtml(tx.note || tx.label || tx.tx_type)}</div>
+                  <div style="font-size:11.5px;color:var(--ink-soft);">${escHtml(dt)}</div>
+                </div>
+                <span class="tabular" style="font-weight:800;color:${pos ? "#16794a" : "var(--sale)"};">${pos ? "+" : "−"}${fmt(Math.abs(tx.amount))}</span>
+              </div>
+            `;
+          }).join("")
+        : `<div style="font-size:13px;color:var(--ink-soft);padding:8px 0;">Пока нет операций по бонусному счёту</div>`;
+
+      box.innerHTML = `
+        <div class="hero" style="margin-bottom:14px;">
+          <div class="hero-eyebrow">${ICONS.gift(13)}<span>${r.referral_enabled ? `Кешбэк ${fmtPct(r.effective_percent)} с заказов друзей` : "Программа приостановлена"}</span></div>
+          <h2>Бонусный баланс: <span class="tabular">${fmt(r.balance)}</span></h2>
+          <p>Делитесь ссылкой с друзьями — после каждого выполненного заказа друга вам начисляется <b>${fmtPct(r.effective_percent)}</b>${r.custom_percent !== null && r.custom_percent !== undefined ? " (персональная ставка)" : ""}. Оплачивайте бонусами до <b>${fmtPct(r.max_pay_percent)}</b> стоимости товаров!</p>
+        </div>
+
+        <div class="panel-card">
+          <div class="stats-grid tabular">
+            <div class="stat-box"><div class="lbl">Приглашено</div><div class="val">${r.invited_count}</div><div class="sub">с заказами: ${r.active_invited_count}</div></div>
+            <div class="stat-box"><div class="lbl">Ваша ставка</div><div class="val">${fmtPct(r.effective_percent)}</div><div class="sub">до ${fmtPct(r.max_pay_percent)} в заказ</div></div>
+            <div class="stat-box"><div class="lbl">Заработано</div><div class="val">${fmt(r.total_earned)}</div><div class="sub">баланс ${fmt(r.balance)}</div></div>
+          </div>
+        </div>
+
+        <div class="panel-card">
+          <h3>${ICONS.share(15)}<span>Ваша реферальная ссылка</span></h3>
+          <div style="padding:11px 13px;border-radius:13px;background:var(--surface-muted);font-size:13px;font-weight:600;word-break:break-all;margin-bottom:10px;" id="refLinkText">${escHtml(r.referral_link || "")}</div>
+          <div style="font-size:12.5px;color:var(--ink-soft);margin-bottom:10px;">Код приглашения: <b style="color:var(--ink);">${escHtml(r.referral_code)}</b></div>
+          <div class="btn-row" style="margin-top:0;">
+            <button class="btn-sm primary" id="copyRefBtn">${ICONS.copy(14)}<span>Скопировать ссылку</span></button>
+            <a class="btn-sm brand" href="${shareUrl}" target="_blank" rel="noopener">${ICONS.share(14)}<span>Поделиться в Telegram</span></a>
+          </div>
+        </div>
+
+        ${r.can_bind_referrer ? `
+          <div class="panel-card">
+            <h3>${ICONS.gift(15)}<span>Есть код приглашения от друга?</span></h3>
+            <form id="applyRefForm" style="display:flex;gap:8px;">
+              <input name="code" required placeholder="Введите код (например, A7K9M2P4)" style="flex:1;padding:10px 12px;border-radius:12px;border:1px solid var(--border);font-size:15px;background:var(--surface-muted);text-transform:uppercase;" />
+              <button type="submit" class="btn-sm brand">Применить</button>
+            </form>
+          </div>
+        ` : ""}
+
+        <div class="panel-card">
+          <h3>${ICONS.chart(15)}<span>История бонусов</span></h3>
+          <div>${txHtml}</div>
+        </div>
+      `;
+
+      document.getElementById("copyRefBtn").onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(r.referral_link || r.referral_code);
+          haptic("success");
+          showToast("Ссылка скопирована!");
+        } catch (_) {
+          showToast("Скопируйте ссылку вручную");
+        }
+      };
+
+      const applyForm = document.getElementById("applyRefForm");
+      if (applyForm) {
+        applyForm.onsubmit = async (e) => {
+          e.preventDefault();
+          const code = String(new FormData(e.target).get("code") || "").trim();
+          if (!code) return;
+          const resp = await fetch("/api/referral/apply", {
+            method: "POST", headers: apiHeaders(), body: JSON.stringify({ code }),
+          });
+          const data = await resp.json().catch(() => ({}));
+          if (resp.ok) {
+            haptic("success");
+            showToast(data.message || "Код применён!");
+            renderMyReferral();
+          } else {
+            showToast(data.detail || "Не удалось применить код");
+          }
+        };
+      }
     }
 
     // ---------------- Admin Panel ----------------
@@ -1102,6 +1272,7 @@
         ["orders", ICONS.orders(14), "Заказы"],
         ["products", ICONS.bag(14), "Товары"],
         ["categories", ICONS.folder(14), "Категории"],
+        ["referrals", ICONS.gift(14), "Рефералы"],
         ["settings", ICONS.sliders(14), "Настройки и прибыль"],
       ];
       const wrap = document.getElementById("adminTabs");
@@ -1116,6 +1287,7 @@
       if (adminTab === "orders") await renderAdminOrders(box);
       else if (adminTab === "products") await renderAdminProducts(box);
       else if (adminTab === "categories") await renderAdminCategories(box);
+      else if (adminTab === "referrals") await renderAdminReferrals(box);
       else if (adminTab === "settings") await renderAdminSettings(box);
     }
 
@@ -1143,7 +1315,7 @@
 
         const itemsHtml = o.items.map(i => `
           <div class="order-item-row">
-            <span class="tabular ${i.out_of_stock ? "oos" : ""}">${i.product_name} × ${i.quantity} (${fmt(i.price * i.quantity)})</span>
+            <span class="tabular ${i.out_of_stock ? "oos" : ""}">${escHtml(i.product_name)} × ${i.quantity} (${fmt(i.price * i.quantity)})</span>
             ${(o.status === "new" || o.status === "accepted")
               ? `<button class="btn-sm neutral" onclick="toggleOos(${o.id}, ${i.id})">${i.out_of_stock ? "Вернуть" : "Нет в наличии"}</button>`
               : ""}
@@ -1162,28 +1334,29 @@
           actions += `<button class="btn-sm danger" onclick="cancelOrder(${o.id})">${ICONS.xCircle(14)}<span>Отменить</span></button>`;
         }
         if (o.username) {
-          actions += `<a class="btn-sm neutral" href="https://t.me/${o.username}" target="_blank">${ICONS.chat(14)}<span>Клиент</span></a>`;
+          actions += `<a class="btn-sm neutral" href="https://t.me/${encodeURIComponent(o.username)}" target="_blank" rel="noopener">${ICONS.chat(14)}<span>Клиент</span></a>`;
         }
 
         const isHighlighted = deepOrderId && o.id === deepOrderId ? "highlight-order" : "";
         return `
           <div class="panel-card ${isHighlighted}" id="adm-order-${o.id}">
             <div class="row-between" style="margin-bottom:8px;">
-              <b style="font-size:15px;">Заказ №${o.number}</b>
-              <span class="status-badge st-${o.status}">${STATUS_META[o.status] || o.status}</span>
+              <b style="font-size:15px;">Заказ №${escHtml(o.number)}</b>
+              <span class="status-badge st-${escHtml(o.status)}">${escHtml(STATUS_META[o.status] || o.status)}</span>
             </div>
             <div style="display:flex;flex-direction:column;gap:3px;margin-bottom:8px;">
-              <div class="meta-line">${ICONS.user(14)}<span>${o.customer_name} • ${o.customer_phone}</span></div>
-              <div class="meta-line">${delIcon}<span>${delText}: <b style="color:var(--ink);">${o.address_or_metro}</b></span></div>
-              <div class="meta-line">${ICONS.clock(14)}<span>${o.preferred_time}${o.comment ? ` • ${o.comment}` : ""}</span></div>
-              <div class="meta-line">${ICONS.card(14)}<span>${payText} (${paySt})${o.yookassa_payment_type ? ` • ${o.yookassa_payment_type}` : ""}</span></div>
+              <div class="meta-line">${ICONS.user(14)}<span>${escHtml(o.customer_name)} • ${escHtml(o.customer_phone)}</span></div>
+              <div class="meta-line">${delIcon}<span>${delText}: <b style="color:var(--ink);">${escHtml(o.address_or_metro)}</b></span></div>
+              <div class="meta-line">${ICONS.clock(14)}<span>${escHtml(o.preferred_time)}${o.comment ? ` • ${escHtml(o.comment)}` : ""}</span></div>
+              <div class="meta-line">${ICONS.card(14)}<span>${payText} (${paySt})${o.yookassa_payment_type ? ` • ${escHtml(o.yookassa_payment_type)}` : ""}</span></div>
             </div>
             <div>${itemsHtml}</div>
             <div class="finance-box tabular">
-              <div>Выручка: <b style="color:var(--ink);">${fmt(o.total_amount)}</b> (товары ${fmt(o.items_total)} + дост. ${fmt(o.delivery_cost)})</div>
-              <div>Комиссия ЮKassa: −${fmt(o.yookassa_fee)} • Налог: −${fmt(o.tax_amount)}</div>
-              <div>Выкуп в магазине: −${fmt(o.buyout_cost)} • Расходы доставки: −${fmt(o.delivery_expense)}</div>
-              <div class="profit-line"><span>Чистая прибыль</span><span>${fmt(o.net_profit)}</span></div>
+              <div>Выручка: <b style="color:var(--ink);">${fmt(o.total_amount)}</b> (товары ${fmt(o.items_total)}${o.bonus_used > 0 ? ` − бонусы ${fmt(o.bonus_used)}` : ""} + дост. ${fmt(o.delivery_cost)})</div>
+              <div>Комиссия ЮKassa: −${fmt(o.yookassa_fee || 0)} • Налог: −${fmt(o.tax_amount || 0)}</div>
+              <div>Выкуп в магазине: −${fmt(o.buyout_cost || 0)} • Расходы доставки: −${fmt(o.delivery_expense || 0)}</div>
+              ${o.referral_reward > 0 ? `<div>Реф. начисление рефереру${o.referral_percent_applied ? ` (${fmtPct(o.referral_percent_applied)})` : ""}: −${fmt(o.referral_reward)}</div>` : ""}
+              <div class="profit-line"><span>Чистая прибыль</span><span>${fmt(o.net_profit || 0)}</span></div>
             </div>
             <div class="btn-row">${actions}</div>
           </div>
@@ -1222,7 +1395,7 @@
     async function renderAdminProducts(box) {
       const res = await fetch("/api/admin/products", { headers: apiHeaders() });
       const data = await res.json();
-      const catOpts = data.categories.map(c => `<option value="${c.id}">${stripEmoji(c.name)}</option>`).join("");
+      const catOpts = data.categories.map(c => `<option value="${c.id}">${escHtml(stripEmoji(c.name))}</option>`).join("");
       box.innerHTML = `
         <div class="panel-card">
           <h3>${ICONS.plus(16)}<span>Добавить товар</span></h3>
@@ -1247,10 +1420,10 @@
           <div class="panel-card">
             <div class="row-between">
               <div style="display:flex;align-items:center;gap:10px;flex:1;min-width:0;">
-                ${p.image_url ? `<img class="prod-thumb-sm" src="${p.image_url}" alt="" />` : `<div class="prod-thumb-sm" style="display:flex;align-items:center;justify-content:center;color:var(--ink-muted);">${ICONS.image(18)}</div>`}
+                ${safeUrl(p.image_url) ? `<img class="prod-thumb-sm" src="${escHtml(safeUrl(p.image_url))}" alt="" />` : `<div class="prod-thumb-sm" style="display:flex;align-items:center;justify-content:center;color:var(--ink-muted);">${ICONS.image(18)}</div>`}
                 <div style="min-width:0;">
-                  <div style="font-weight:700;font-size:14px;opacity:${p.is_active ? 1 : 0.55};">${p.name}</div>
-                  <div class="tabular" style="font-size:12px;color:var(--ink-soft);margin-top:2px;">${stripEmoji(p.category_name)} • ${p.weight} • <s>${fmt(p.vv_price)}</s> → <b style="color:var(--ink);">${fmt(p.our_price)}</b></div>
+                  <div style="font-weight:700;font-size:14px;opacity:${p.is_active ? 1 : 0.55};">${escHtml(p.name)}</div>
+                  <div class="tabular" style="font-size:12px;color:var(--ink-soft);margin-top:2px;">${escHtml(stripEmoji(p.category_name))} • ${escHtml(p.weight)} • <s>${fmt(p.vv_price)}</s> → <b style="color:var(--ink);">${fmt(p.our_price)}</b></div>
                 </div>
               </div>
               <div style="display:flex;gap:6px;">
@@ -1267,8 +1440,7 @@
         const file = e.target.files && e.target.files[0];
         if (!file) return;
         const fd = new FormData(); fd.append("file", file);
-        const h = {}; if (tgUser && tgUser.id) h["X-Telegram-Id"] = String(tgUser.id);
-        const r = await fetch("/api/admin/upload", { method: "POST", headers: h, body: fd });
+        const r = await fetch("/api/admin/upload", { method: "POST", headers: authHeaders(), body: fd });
         const d = await r.json();
         if (r.ok && d.url) { document.getElementById("prodImageUrl").value = d.url; showToast("Фото загружено"); }
         else showToast(d.detail || "Ошибка загрузки");
@@ -1292,8 +1464,7 @@
       inp.onchange = async () => {
         const file = inp.files && inp.files[0]; if (!file) return;
         const fd = new FormData(); fd.append("file", file);
-        const h = {}; if (tgUser && tgUser.id) h["X-Telegram-Id"] = String(tgUser.id);
-        const r = await fetch("/api/admin/upload", { method: "POST", headers: h, body: fd });
+        const r = await fetch("/api/admin/upload", { method: "POST", headers: authHeaders(), body: fd });
         const d = await r.json();
         if (r.ok && d.url) {
           await fetch(`/api/admin/products/${prodId}`, { method: "PATCH", headers: apiHeaders(), body: JSON.stringify({ image_url: d.url }) });
@@ -1320,7 +1491,7 @@
         ${data.categories.map(c => `
           <div class="panel-card row-between">
             <div style="display:flex;align-items:center;gap:8px;opacity:${c.is_active ? 1 : 0.5};">
-              ${catIcon(c.name, 16)}<b>${stripEmoji(c.name)}</b>
+              ${catIcon(c.name, 16)}<b>${escHtml(stripEmoji(c.name))}</b>
             </div>
             <button class="btn-sm neutral" onclick="toggleCat(${c.id}, ${!c.is_active})">${c.is_active ? ICONS.eye(14) : ICONS.eyeOff(14)}<span>${c.is_active ? "Скрыть" : "Показать"}</span></button>
           </div>
@@ -1335,6 +1506,123 @@
     }
 
     async function toggleCat(id, isActive) { haptic("light"); await fetch(`/api/admin/categories/${id}`, { method: "PATCH", headers: apiHeaders(), body: JSON.stringify({ is_active: isActive }) }); showToast(isActive ? "Категория показана" : "Категория скрыта"); await loadCatalog(); renderAdmin(); }
+
+    async function renderAdminReferrals(box) {
+      const res = await fetch("/api/admin/referrals", { headers: apiHeaders() });
+      const data = await res.json();
+      const st = data.stats || {};
+      const rowsHtml = (data.referrers || []).length
+        ? data.referrers.map(u => {
+            const label = u.username ? `@${u.username}` : (u.name || `ID ${u.telegram_id}`);
+            const customTag = u.custom_percent !== null && u.custom_percent !== undefined ? ` <span style="color:#16794a;">(перс.)</span>` : "";
+            return `
+              <div class="order-item-row">
+                <div style="min-width:0;">
+                  <div style="font-weight:700;font-size:13.5px;">${escHtml(label)} <span style="font-size:11.5px;color:var(--ink-soft);">(${u.telegram_id})</span></div>
+                  <div class="tabular" style="font-size:12px;color:var(--ink-soft);margin-top:2px;">
+                    Код: <b>${escHtml(u.referral_code)}</b> • Друзей: <b>${u.invited_count}</b> • Ставка: <b>${fmtPct(u.effective_percent)}</b>${customTag} • Баланс: <b>${fmt(u.balance)}</b>
+                  </div>
+                </div>
+                <button class="btn-sm neutral" onclick="editUserRefPercent(${u.id}, ${u.custom_percent === null || u.custom_percent === undefined ? "null" : u.custom_percent})">% ставка</button>
+              </div>
+            `;
+          }).join("")
+        : `<div class="empty" style="padding:18px 0;">Пользователей пока нет</div>`;
+
+      box.innerHTML = `
+        <div class="panel-card">
+          <h3>${ICONS.gift(16)}<span>Сводка реферальной программы</span></h3>
+          <div class="stats-grid tabular">
+            <div class="stat-box"><div class="lbl">Приглашено</div><div class="val">${st.total_referred_users || 0}</div><div class="sub">рефералов</div></div>
+            <div class="stat-box"><div class="lbl">Начислено</div><div class="val">${fmt(st.total_earned || 0)}</div><div class="sub">списано ${fmt(st.total_spent || 0)}</div></div>
+            <div class="stat-box"><div class="lbl">На балансах</div><div class="val">${fmt(st.total_active_balance || 0)}</div><div class="sub">обязательства</div></div>
+          </div>
+        </div>
+        <div class="panel-card">
+          <h3>${ICONS.sliders(16)}<span>Настройка реферального процента</span></h3>
+          <form id="adminRefSettingsForm">
+            <div class="form-group">
+              <label>Статус реферальной программы</label>
+              <select name="referral_enabled">
+                <option value="1" ${data.referral_enabled ? "selected" : ""}>Включена</option>
+                <option value="0" ${!data.referral_enabled ? "selected" : ""}>Выключена</option>
+              </select>
+            </div>
+            <div class="two-col">
+              <div class="form-group">
+                <label>Общий реф. процент (0–50%)</label>
+                <input name="referral_percent" type="number" inputmode="decimal" min="0" max="50" step="0.5" value="${data.referral_percent ?? 5}" />
+              </div>
+              <div class="form-group">
+                <label>Макс. оплата бонусами (0–100%)</label>
+                <input name="referral_max_pay_percent" type="number" inputmode="decimal" min="0" max="100" step="5" value="${data.referral_max_pay_percent ?? 50}" />
+              </div>
+            </div>
+            <button type="submit" class="submit-btn">${ICONS.check(16)}<span>Сохранить реф. настройки</span></button>
+          </form>
+        </div>
+        <div class="panel-card">
+          <h3>${ICONS.user(16)}<span>Партнёры и персональные проценты</span></h3>
+          <div>${rowsHtml}</div>
+        </div>
+      `;
+
+      document.getElementById("adminRefSettingsForm").onsubmit = async (e) => {
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const res = await fetch("/api/admin/settings", {
+          method: "PATCH",
+          headers: apiHeaders(),
+          body: JSON.stringify({
+            referral_enabled: fd.get("referral_enabled") === "1",
+            referral_percent: Math.min(50, Math.max(0, parseFloat(fd.get("referral_percent")) || 0)),
+            referral_max_pay_percent: Math.min(100, Math.max(0, parseFloat(fd.get("referral_max_pay_percent")) || 0)),
+          }),
+        });
+        if (res.ok) {
+          haptic("success");
+          await loadCatalog();
+          showToast("Реферальный процент обновлён");
+          renderAdmin();
+        } else {
+          const d = await res.json().catch(() => ({}));
+          showToast(d.detail || "Ошибка сохранения");
+        }
+      };
+    }
+
+    async function editUserRefPercent(userId, currentVal) {
+      const raw = prompt(
+        "Введите персональный реф. процент для пользователя (0–50) или оставьте пустым / введите «-» для сброса на общий:",
+        currentVal !== null ? String(currentVal) : ""
+      );
+      if (raw === null) return;
+      const cleaned = raw.trim();
+      let payload;
+      if (!cleaned || cleaned === "-") {
+        payload = { custom_referral_percent: null };
+      } else {
+        const num = parseFloat(cleaned.replace(",", ".").replace("%", ""));
+        if (isNaN(num) || num < 0 || num > 50) {
+          showToast("Введите число от 0 до 50");
+          return;
+        }
+        payload = { custom_referral_percent: num };
+      }
+      const res = await fetch(`/api/admin/referrals/${userId}`, {
+        method: "PATCH",
+        headers: apiHeaders(),
+        body: JSON.stringify(payload),
+      });
+      if (res.ok) {
+        haptic("success");
+        showToast("Персональная ставка обновлена");
+        renderAdmin();
+      } else {
+        const d = await res.json().catch(() => ({}));
+        showToast(d.detail || "Ошибка обновления");
+      }
+    }
 
     async function renderAdminSettings(box) {
       const res = await fetch("/api/admin/settings", { headers: apiHeaders() });
@@ -1377,9 +1665,28 @@
                 <input name="delivery_rub" type="number" inputmode="numeric" step="1" value="${Math.round(s.delivery_cost / 100)}" />
               </div>
             </div>
-            <div class="form-group">
-              <label>Налог (самозанятый / УСН, %)</label>
-              <input name="tax_rate" type="number" inputmode="decimal" step="0.1" value="${s.tax_rate ?? 4.0}" />
+            <div class="two-col">
+              <div class="form-group">
+                <label>Налог (самозанятый / УСН, %)</label>
+                <input name="tax_rate" type="number" inputmode="decimal" step="0.1" value="${s.tax_rate ?? 4.0}" />
+              </div>
+              <div class="form-group">
+                <label>Реф. программа</label>
+                <select name="referral_enabled">
+                  <option value="1" ${s.referral_enabled ? "selected" : ""}>Включена</option>
+                  <option value="0" ${!s.referral_enabled ? "selected" : ""}>Выключена</option>
+                </select>
+              </div>
+            </div>
+            <div class="two-col">
+              <div class="form-group">
+                <label>Реферальный процент (%)</label>
+                <input name="referral_percent" type="number" inputmode="decimal" min="0" max="50" step="0.5" value="${s.referral_percent ?? 5.0}" />
+              </div>
+              <div class="form-group">
+                <label>Макс. оплата бонусами (%)</label>
+                <input name="referral_max_pay_percent" type="number" inputmode="decimal" min="0" max="100" step="5" value="${s.referral_max_pay_percent ?? 50.0}" />
+              </div>
             </div>
             <div class="two-col">${feeInputs}</div>
             <button type="submit" class="submit-btn">${ICONS.check(16)}<span>Сохранить настройки</span></button>
@@ -1397,6 +1704,9 @@
             orders_enabled: fd.get("orders_enabled") === "1",
             delivery_cost: Math.round(parseFloat(fd.get("delivery_rub")) * 100),
             tax_rate: parseFloat(fd.get("tax_rate")) || 0,
+            referral_enabled: fd.get("referral_enabled") === "1",
+            referral_percent: Math.min(50, Math.max(0, parseFloat(fd.get("referral_percent")) || 0)),
+            referral_max_pay_percent: Math.min(100, Math.max(0, parseFloat(fd.get("referral_max_pay_percent")) || 0)),
             yookassa_fees,
           }),
         });
@@ -1411,6 +1721,7 @@
       currentMode = mode;
       document.getElementById("storeView").style.display = mode === "store" ? "block" : "none";
       document.getElementById("ordersView").style.display = mode === "orders" ? "block" : "none";
+      document.getElementById("referralView").style.display = mode === "referral" ? "block" : "none";
       document.getElementById("adminView").style.display = mode === "admin" ? "block" : "none";
 
       const mBtn = document.getElementById("modeBtn");
@@ -1420,17 +1731,35 @@
         : `${ICONS.sliders(15)}<span>Админка</span>`;
 
       document.getElementById("ordersBtn").classList.toggle("active", mode === "orders");
+      document.getElementById("refBtn").classList.toggle("active", mode === "referral");
       renderCartDock();
       if (mode === "admin") { renderAdminTabs(); renderAdmin(); }
       if (mode === "orders") renderMyOrders();
+      if (mode === "referral") renderMyReferral();
     }
 
     document.getElementById("modeBtn").onclick = () => setMode(currentMode === "admin" ? "store" : "admin");
     document.getElementById("ordersBtn").onclick = () => setMode(currentMode === "orders" ? "store" : "orders");
+    document.getElementById("refBtn").onclick = () => setMode(currentMode === "referral" ? "store" : "referral");
     document.getElementById("cartDock").onclick = () => { haptic("light"); openCartModal(); };
     document.getElementById("closeSheet").onclick = closeSheet;
     document.getElementById("sheetBackdrop").onclick = (e) => { if (e.target.id === "sheetBackdrop") closeSheet(); };
     document.getElementById("searchInput").oninput = (e) => { searchQuery = e.target.value; renderProducts(); };
+
+    async function maybeAutoApplyReferral() {
+      const startParam = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) ? String(tg.initDataUnsafe.start_param) : "";
+      const refFromUrl = urlParams.get("ref") || "";
+      const raw = refFromUrl || (startParam.toLowerCase().startsWith("ref_") ? startParam.slice(4) : "");
+      if (!raw) return;
+      try {
+        const r = await fetch("/api/referral/apply", {
+          method: "POST",
+          headers: apiHeaders(),
+          body: JSON.stringify({ code: raw }),
+        });
+        if (r.ok) showToast("Реферальный код применён!");
+      } catch (_) {}
+    }
 
     async function loadCatalog() {
       const res = await fetch("/api/catalog", { headers: apiHeaders(), cache: "no-store" });
@@ -1449,10 +1778,12 @@
         setMode("admin");
       } else if (urlParams.get("orders") === "1" && currentMode !== "orders") {
         setMode("orders");
+      } else if (urlParams.get("referral") === "1" && currentMode !== "referral") {
+        setMode("referral");
       }
     }
 
-    loadCatalog();
+    maybeAutoApplyReferral().finally(loadCatalog);
   </script>
 </body>
 </html>

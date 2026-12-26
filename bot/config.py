@@ -24,6 +24,10 @@ class Settings(BaseSettings):
     privacy_policy_url: str = "https://example.com/privacy"
     support_contact: str = "@admin"
     webapp_url: str = ""
+    bot_username: str = ""
+    allow_insecure_dev_auth: bool = False
+    allow_demo_payment: bool = False
+    enable_docs: bool = False
 
     @field_validator("admin_ids", mode="before")
     @classmethod

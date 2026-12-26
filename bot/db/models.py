@@ -8,6 +8,7 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -76,6 +77,21 @@ PAYMENT_STATUS_LABELS: dict[str, str] = {
 }
 
 
+class ReferralTxType(StrEnum):
+    EARN = "earn"
+    SPEND = "spend"
+    REFUND = "refund"
+    ADMIN_ADJUST = "admin_adjust"
+
+
+REFERRAL_TX_LABELS: dict[str, str] = {
+    ReferralTxType.EARN: "🎁 Начисление за заказ друга",
+    ReferralTxType.SPEND: "🛒 Списание на заказ",
+    ReferralTxType.REFUND: "↩️ Возврат бонусов при отмене",
+    ReferralTxType.ADMIN_ADJUST: "⚙️ Корректировка администратором",
+}
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -84,6 +100,17 @@ class User(Base):
     username: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     phone: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    # Реферальная система (балансы в копейках)
+    referral_code: Mapped[Optional[str]] = mapped_column(
+        String(32), unique=True, index=True, nullable=True
+    )
+    referred_by_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    referred_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
+    referral_balance: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    referral_total_earned: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    custom_referral_percent: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=func.now(), nullable=False
     )
@@ -92,6 +119,9 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan"
     )
     orders: Mapped[List["Order"]] = relationship(back_populates="user")
+    referred_by: Mapped[Optional["User"]] = relationship(
+        remote_side=[id], foreign_keys=[referred_by_id]
+    )
 
 
 class Category(Base):
@@ -170,6 +200,7 @@ class Order(Base):
     # Суммы в копейках
     items_total: Mapped[int] = mapped_column(Integer, nullable=False)
     delivery_cost: Mapped[int] = mapped_column(Integer, nullable=False)
+    bonus_used: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     total_amount: Mapped[int] = mapped_column(Integer, nullable=False)
 
     admin_id: Mapped[Optional[int]] = mapped_column(BigInteger, nullable=True)
@@ -180,6 +211,8 @@ class Order(Base):
     tax_amount: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     buyout_cost: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     delivery_expense: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    referral_reward: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    referral_percent_applied: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
     net_profit: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     cancel_reason: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
 
@@ -238,6 +271,33 @@ class Setting(Base):
 
     key: Mapped[str] = mapped_column(String(64), primary_key=True)
     value: Mapped[str] = mapped_column(Text, nullable=False)
+
+
+class ReferralTransaction(Base):
+    """Журнал начислений, списаний и возвратов реферальных бонусов (в копейках)."""
+
+    __tablename__ = "referral_transactions"
+    __table_args__ = (
+        UniqueConstraint("order_id", "tx_type", name="uq_ref_tx_order_type"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    user_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    source_user_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("users.id", ondelete="SET NULL"), nullable=True
+    )
+    order_id: Mapped[Optional[int]] = mapped_column(
+        Integer, ForeignKey("orders.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    tx_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    amount: Mapped[int] = mapped_column(Integer, nullable=False)
+    percent_applied: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    note: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), nullable=False
+    )
 
 
 class FSMStateRecord(Base):

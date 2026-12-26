@@ -159,7 +159,10 @@ async def _show_confirm(
         if data.get("delivery_type") == DeliveryType.HOME
         else 0
     )
-    total = items_total + delivery_cost
+    available_bonus = await repo.calculate_max_bonus_for_order(user, items_total)
+    use_bonus = bool(data.get("use_bonus")) and available_bonus > 0
+    applied_bonus = available_bonus if use_bonus else 0
+    total = max(0, items_total - applied_bonus) + delivery_cost
 
     lines = [
         "✅ <b>Проверьте данные заказа:</b>\n",
@@ -182,6 +185,10 @@ async def _show_confirm(
         )
 
     lines.append(f"\nТовары: {fmt_price(items_total)}")
+    if applied_bonus > 0:
+        lines.append(f"🎁 Списание бонусов: <b>−{fmt_price(applied_bonus)}</b>")
+    elif available_bonus > 0:
+        lines.append(f"🎁 Доступно бонусов к списанию: <b>{fmt_price(available_bonus)}</b>")
     lines.append(f"Доставка: {fmt_price(delivery_cost)}")
     lines.append(f"<b>Итого к оплате: {fmt_price(total)}</b>")
     lines.append(
@@ -190,7 +197,11 @@ async def _show_confirm(
     await edit_or_send(
         target,
         "\n".join(lines),
-        reply_markup=checkout_confirm_kb(settings.privacy_policy_url),
+        reply_markup=checkout_confirm_kb(
+            settings.privacy_policy_url,
+            available_bonus=available_bonus,
+            use_bonus=use_bonus,
+        ),
     )
 
 
@@ -363,6 +374,17 @@ async def cb_checkout_payment(
 # ---------------- Confirm & Payments ----------------
 
 
+@router.callback_query(CheckoutState.confirm, F.data == "co_toggle_bonus")
+async def cb_checkout_toggle_bonus(
+    call: CallbackQuery, state: FSMContext, repo: Repository, settings: Settings
+) -> None:
+    data = await state.get_data()
+    new_val = not bool(data.get("use_bonus"))
+    await state.update_data(use_bonus=new_val)
+    await _show_confirm(call, state, repo, settings, call.from_user.id)
+    await call.answer("Бонусы применены" if new_val else "Списание бонусов отменено")
+
+
 @router.callback_query(CheckoutState.confirm, F.data == "co_confirm")
 async def cb_checkout_confirm(
     call: CallbackQuery,
@@ -396,6 +418,7 @@ async def cb_checkout_confirm(
             return
 
         payment_method = data.get("payment_method", PaymentMethod.CASH)
+        use_bonus = bool(data.get("use_bonus"))
 
         # Online payment via Telegram Payments + YooKassa
         if payment_method == PaymentMethod.ONLINE and settings.online_payment_enabled:
@@ -405,24 +428,40 @@ async def cb_checkout_confirm(
                 if data.get("delivery_type") == DeliveryType.HOME
                 else 0
             )
-            prices = [LabeledPrice(label="Продукты", amount=items_total)]
-            if delivery_cost > 0:
-                prices.append(LabeledPrice(label="Доставка", amount=delivery_cost))
-
-            await state.update_data(submitting=True)
-            await bot.send_invoice(
-                chat_id=call.from_user.id,
-                title="Оплата заказа продуктов",
-                description=f"Заказ на сумму {fmt_price(items_total + delivery_cost)}",
-                payload=f"order_pay:{call.from_user.id}",
-                provider_token=settings.yookassa_provider_token,
-                currency="RUB",
-                prices=prices,
+            applied_bonus = (
+                await repo.calculate_max_bonus_for_order(user, items_total)
+                if use_bonus
+                else 0
             )
-            await call.answer("Счёт на оплату отправлен")
-            return
+            payable_goods = max(0, items_total - applied_bonus)
+            payable_total = payable_goods + delivery_cost
 
-        # Cash payment: create order immediately
+            if payable_total > 0:
+                prices: list[LabeledPrice] = []
+                if payable_goods > 0:
+                    label = (
+                        f"Продукты (бонус −{fmt_price(applied_bonus)})"
+                        if applied_bonus > 0
+                        else "Продукты"
+                    )
+                    prices.append(LabeledPrice(label=label, amount=payable_goods))
+                if delivery_cost > 0:
+                    prices.append(LabeledPrice(label="Доставка", amount=delivery_cost))
+
+                await state.update_data(submitting=True, applied_bonus=applied_bonus)
+                await bot.send_invoice(
+                    chat_id=call.from_user.id,
+                    title="Оплата заказа продуктов",
+                    description=f"Заказ на сумму {fmt_price(payable_total)}",
+                    payload=f"order_pay:{call.from_user.id}",
+                    provider_token=settings.yookassa_provider_token,
+                    currency="RUB",
+                    prices=prices,
+                )
+                await call.answer("Счёт на оплату отправлен")
+                return
+
+        # Cash payment (or 100% covered by bonus): create order immediately
         await state.update_data(submitting=True)
         order = await repo.create_order_from_cart(
             user=user,
@@ -432,8 +471,9 @@ async def cb_checkout_confirm(
             address_or_metro=data["address_or_metro"],
             preferred_time=data["preferred_time"],
             comment=data.get("comment"),
-            payment_method=PaymentMethod.CASH,
+            payment_method=PaymentMethod.CASH if payment_method != PaymentMethod.ONLINE else PaymentMethod.ONLINE,
             payment_status=PaymentStatus.PENDING,
+            use_bonus=use_bonus,
         )
         await state.clear()
 
@@ -444,10 +484,14 @@ async def cb_checkout_confirm(
             await call.answer()
             return
 
+        paid_note = (
+            "Оплачено бонусами ✅"
+            if order.total_amount == 0
+            else f"Итого к оплате при получении: <b>{fmt_price(order.total_amount)}</b>"
+        )
         await edit_or_send(
             call,
-            f"✅ <b>Заказ №{escape(order.number)} принят</b>, скоро с вами свяжемся!\n\n"
-            f"Итого к оплате при получении: <b>{fmt_price(order.total_amount)}</b>",
+            f"✅ <b>Заказ №{escape(order.number)} принят</b>, скоро с вами свяжемся!\n\n{paid_note}",
             reply_markup=back_home_kb(),
         )
         await notify_admins_new_order(bot, repo, settings, order)
@@ -455,7 +499,15 @@ async def cb_checkout_confirm(
 
 
 @router.pre_checkout_query()
-async def on_pre_checkout(query: PreCheckoutQuery) -> None:
+async def on_pre_checkout(query: PreCheckoutQuery, repo: Repository) -> None:
+    if not await repo.is_orders_enabled():
+        await query.answer(ok=False, error_message="Приём заказов временно приостановлен.")
+        return
+    user = await repo.get_or_create_user(query.from_user.id)
+    cart_items = await repo.get_cart_items(user.id)
+    if not cart_items:
+        await query.answer(ok=False, error_message="Ваша корзина пуста.")
+        return
     await query.answer(ok=True)
 
 
@@ -469,9 +521,13 @@ async def on_successful_payment(
 ) -> None:
     if not message.from_user or not message.successful_payment:
         return
+    payment_id = message.successful_payment.provider_payment_charge_id
+    # Idempotency guard against duplicate Telegram payment updates
+    if payment_id and await repo.get_order_by_payment_id(payment_id):
+        return
+
     data = await state.get_data()
     user = await repo.get_or_create_user(message.from_user.id, message.from_user.username)
-    payment_id = message.successful_payment.provider_payment_charge_id
 
     order = await repo.create_order_from_cart(
         user=user,
@@ -484,6 +540,8 @@ async def on_successful_payment(
         payment_method=PaymentMethod.ONLINE,
         payment_status=PaymentStatus.PAID,
         yookassa_payment_id=payment_id,
+        use_bonus=bool(data.get("use_bonus")),
+        bonus_amount=data.get("applied_bonus"),
     )
     await state.clear()
 
